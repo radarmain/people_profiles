@@ -19,6 +19,12 @@ class LocalJsonStore(ProfileStore):
         safe = core_id.replace("/", "_")
         return self.core_profiles_dir / f"{safe}.json"
 
+    def get_core_profile(self, core_id: str) -> CoreProfile | None:
+        path = self._core_profile_path(core_id)
+        if not path.exists():
+            return None
+        return CoreProfile.model_validate_json(path.read_text())
+
     def get_core_profile_by_email(self, email: str) -> CoreProfile | None:
         normalized = email.strip().lower()
         for path in self.core_profiles_dir.glob("*.json"):

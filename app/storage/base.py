@@ -8,6 +8,9 @@ class ProfileStore(ABC):
     def get_core_profile_by_email(self, email: str) -> CoreProfile | None: ...
 
     @abstractmethod
+    def get_core_profile(self, core_id: str) -> CoreProfile | None: ...
+
+    @abstractmethod
     def save_core_profile(self, profile: CoreProfile) -> CoreProfile: ...
 
     @abstractmethod

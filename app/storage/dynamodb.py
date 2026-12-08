@@ -51,6 +51,13 @@ class DynamoDBStore(ProfileStore):
         self.agencies = self.dynamodb.Table(agencies_table)
         self.core_profiles = self.dynamodb.Table(core_profiles_table)
 
+    def get_core_profile(self, core_id: str) -> CoreProfile | None:
+        resp = self.core_profiles.get_item(Key={"core_id": core_id})
+        item = resp.get("Item")
+        if not item:
+            return None
+        return CoreProfile.model_validate(_deserialize(item))
+
     def get_core_profile_by_email(self, email: str) -> CoreProfile | None:
         resp = self.core_profiles.query(
             IndexName="email-index",

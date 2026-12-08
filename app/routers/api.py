@@ -1,7 +1,9 @@
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.dependencies import require_api_key, require_user
-from app.models.domain import UserProfile
+from app.models.domain import AgencyProfile, CoreProfile, UserProfile
 from app.services.redact import redact_user_payload
 from app.storage.factory import get_store
 
@@ -23,17 +25,117 @@ def me(user: UserProfile = Depends(require_user)):
     }
 
 
+def _dump_user(user: UserProfile) -> dict:
+    return redact_user_payload(user.model_dump(mode="json"))
+
+
+def _dump_agency(agency: AgencyProfile) -> dict:
+    return agency.model_dump(mode="json")
+
+
+def _dump_core_profile(profile: CoreProfile) -> dict:
+    return profile.model_dump(mode="json")
+
+
+def _person_haystack(user: UserProfile) -> str:
+    return f"{user.email} {user.display_name or ''} {user.email_domain} {user.user_id}".lower()
+
+
+def _filter_people(
+    users: list[UserProfile],
+    *,
+    q: str = "",
+    agency_id: str = "",
+) -> list[UserProfile]:
+    needle = q.strip().lower()
+    wanted_agency = agency_id.strip().lower()
+    matched: list[UserProfile] = []
+    for user in users:
+        if wanted_agency and (user.agency_id or "").lower() != wanted_agency:
+            continue
+        if needle and needle not in _person_haystack(user):
+            continue
+        matched.append(user)
+    return matched
+
+
+def _agency_haystack(agency: AgencyProfile) -> str:
+    return f"{agency.agency_id} {agency.domain} {agency.display_name or ''}".lower()
+
+
+def _agency_from_index(
+    agencies: dict[str, AgencyProfile],
+    user: UserProfile | None,
+    core: CoreProfile | None,
+) -> AgencyProfile | None:
+    keys: list[str] = []
+    if user and user.agency_id:
+        keys.append(user.agency_id.lower())
+    if user and user.email_domain:
+        keys.append(user.email_domain.lower())
+    if core and core.email_domain:
+        keys.append(core.email_domain.lower())
+    for key in keys:
+        agency = agencies.get(key)
+        if agency:
+            return agency
+    return None
+
+
+def _merged_person(
+    user: UserProfile | None,
+    core: CoreProfile | None,
+    agency: AgencyProfile | None,
+) -> dict[str, Any]:
+    """One person document: generated profile, HiBob core profile, and agency."""
+    if user:
+        payload = _dump_user(user)
+    elif core:
+        payload = {
+            "user_id": None,
+            "email": core.email,
+            "email_domain": core.email_domain,
+            "display_name": core.display_name,
+            "picture_url": None,
+            "account_kind": None,
+            "google": {},
+            "slack": {},
+            "hibob": {},
+            "internal": {},
+            "knowledge_base": {},
+            "linkedin": {},
+            "work_profile": {},
+            "network_associations": {},
+            "slack_connected": False,
+            "slack_connect_bypassed": False,
+            "agency_id": core.email_domain or None,
+            "llm_summary": None,
+            "llm_summary_generated_at": None,
+            "work_profile_generated_at": None,
+            "processing_status": {},
+            "created_at": None,
+            "updated_at": None,
+        }
+    else:
+        raise HTTPException(status_code=404, detail="Person not found")
+    payload["core_profile"] = _dump_core_profile(core) if core else None
+    payload["agency"] = _dump_agency(agency) if agency else None
+    return payload
+
+
+def _merged_for_user(user: UserProfile) -> dict[str, Any]:
+    store = get_store()
+    core = store.get_core_profile_by_email(user.email)
+    agency = store.get_agency(user.agency_id) if user.agency_id else None
+    if agency is None and user.email_domain:
+        agency = store.get_agency(user.email_domain)
+    return _merged_person(user, core, agency)
+
+
 @external_router.get("/users")
 def list_external_users(q: str = Query(default="")):
-    store = get_store()
-    users = store.list_users()
-    needle = q.strip().lower()
-    if needle:
-        users = [
-            user for user in users
-            if needle in f"{user.email} {user.display_name or ''} {user.email_domain}".lower()
-        ]
-    return {"users": [redact_user_payload(user.model_dump(mode="json")) for user in users]}
+    users = _filter_people(get_store().list_users(), q=q)
+    return {"users": [_dump_user(user) for user in users]}
 
 
 @external_router.get("/users/{user_id}")
@@ -41,17 +143,157 @@ def get_external_user(user_id: str):
     user = get_store().get_user(user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    agency = get_store().get_agency(user.agency_id) if user.agency_id else None
     return {
-        "user": redact_user_payload(user.model_dump(mode="json")),
-        "agency": (
-            get_store().get_agency(user.agency_id).model_dump(mode="json")
-            if user.agency_id and get_store().get_agency(user.agency_id)
-            else None
-        ),
+        "user": _dump_user(user),
+        "agency": _dump_agency(agency) if agency else None,
     }
 
 
+@external_router.get("/people")
+def list_people(
+    q: str = Query(default="", description="Match email, name, domain, or user id"),
+    agency_id: str = Query(default="", description="Limit to one agency id (email domain)"),
+):
+    """List generated people. Each item includes core profile and agency when stored."""
+    store = get_store()
+    cores = {profile.email.lower(): profile for profile in store.list_core_profiles()}
+    agencies = {agency.agency_id.lower(): agency for agency in store.list_agencies()}
+    people = [
+        _merged_person(
+            user,
+            cores.get(user.email.lower()),
+            _agency_from_index(agencies, user, cores.get(user.email.lower())),
+        )
+        for user in _filter_people(store.list_users(), q=q, agency_id=agency_id)
+    ]
+    return {"people": people, "count": len(people)}
+
+
+@external_router.get("/people/lookup")
+def lookup_person(
+    email: str = Query(default="", description="Exact email address"),
+    name: str = Query(default="", description="Case-insensitive substring of display name"),
+):
+    """Find people by email or display name. 404 when nothing matches."""
+    email_norm = email.strip().lower()
+    name_norm = name.strip().lower()
+    if not email_norm and not name_norm:
+        raise HTTPException(status_code=400, detail="Provide email or name")
+
+    store = get_store()
+    if email_norm:
+        user = store.get_user_by_email(email_norm)
+        core = store.get_core_profile_by_email(email_norm)
+        if not user and not core:
+            raise HTTPException(status_code=404, detail="Person not found")
+        display = ""
+        if user and user.display_name:
+            display = user.display_name
+        elif core and core.display_name:
+            display = core.display_name
+        if name_norm and name_norm not in display.lower():
+            raise HTTPException(status_code=404, detail="Person not found")
+        agency = store.get_agency(user.agency_id) if user and user.agency_id else None
+        domain = (user.email_domain if user else None) or (core.email_domain if core else None)
+        if agency is None and domain:
+            agency = store.get_agency(domain)
+        return {"people": [_merged_person(user, core, agency)], "count": 1}
+
+    cores = {profile.email.lower(): profile for profile in store.list_core_profiles()}
+    agencies = {agency.agency_id.lower(): agency for agency in store.list_agencies()}
+    people: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for user in store.list_users():
+        if name_norm not in (user.display_name or "").lower():
+            continue
+        core = cores.get(user.email.lower())
+        people.append(_merged_person(user, core, _agency_from_index(agencies, user, core)))
+        seen.add(user.email.lower())
+    for core in cores.values():
+        if core.email.lower() in seen:
+            continue
+        if name_norm not in (core.display_name or "").lower():
+            continue
+        people.append(
+            _merged_person(None, core, _agency_from_index(agencies, None, core))
+        )
+    if not people:
+        raise HTTPException(status_code=404, detail="Person not found")
+    return {"people": people, "count": len(people)}
+
+
+@external_router.get("/people/{user_id}")
+def get_person(user_id: str):
+    """Return one generated person, with core profile and agency merged in."""
+    user = get_store().get_user(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Person not found")
+    return {"person": _merged_for_user(user)}
+
+
+@external_router.get("/agencies")
+def list_agencies(q: str = Query(default="", description="Match agency id, domain, or display name")):
+    """List every stored agency profile."""
+    needle = q.strip().lower()
+    agencies = get_store().list_agencies()
+    if needle:
+        agencies = [agency for agency in agencies if needle in _agency_haystack(agency)]
+    return {"agencies": [_dump_agency(agency) for agency in agencies], "count": len(agencies)}
+
+
+@external_router.get("/agencies/{agency_id}")
+def get_agency(
+    agency_id: str,
+    include_members: bool = Query(
+        default=True,
+        description="Embed redacted generated profiles for member_user_ids",
+    ),
+):
+    """Return one agency. Members are the generated people linked to that agency."""
+    store = get_store()
+    agency = store.get_agency(agency_id)
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency not found")
+    payload: dict[str, Any] = {"agency": _dump_agency(agency)}
+    if include_members:
+        cores = {profile.email.lower(): profile for profile in store.list_core_profiles()}
+        members = []
+        for user_id in agency.member_user_ids:
+            user = store.get_user(user_id)
+            if not user:
+                continue
+            core = cores.get(user.email.lower())
+            members.append(_merged_person(user, core, agency))
+        payload["members"] = members
+        payload["member_count_resolved"] = len(members)
+    return payload
+
+
 @external_router.get("/core-profiles")
-def list_external_core_profiles(q: str = Query(default="")):
+def list_external_core_profiles(
+    q: str = Query(default=""),
+    agency_id: str = Query(
+        default="",
+        description="Limit to core profiles whose email domain matches this agency id",
+    ),
+):
     profiles = get_store().list_core_profiles(q)
-    return {"core_profiles": [profile.model_dump(mode="json") for profile in profiles]}
+    wanted = agency_id.strip().lower()
+    if wanted:
+        profiles = [profile for profile in profiles if profile.email_domain.lower() == wanted]
+    return {"core_profiles": [_dump_core_profile(profile) for profile in profiles]}
+
+
+@external_router.get("/core-profiles/{core_id}")
+def get_external_core_profile(core_id: str):
+    """Return one HiBob core profile and the generated person with the same email, if any."""
+    store = get_store()
+    profile = store.get_core_profile(core_id)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Core profile not found")
+    generated = store.get_user_by_email(profile.email)
+    agency = store.get_agency(generated.agency_id) if generated and generated.agency_id else None
+    if agency is None and profile.email_domain:
+        agency = store.get_agency(profile.email_domain)
+    return {"person": _merged_person(generated, profile, agency)}
