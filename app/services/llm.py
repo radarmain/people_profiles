@@ -7,6 +7,7 @@ from app.models.domain import AgencyProfile, UserProfile, utc_now
 from app.services.bedrock_session import bedrock_runtime_client
 from app.services.agency_context import build_agency_llm_context
 from app.services.enrichment_snapshot import build_llm_context
+from app.services.work_profile import given_name
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +89,19 @@ def _fallback_summary(user: UserProfile, agency: AgencyProfile | None) -> str:
     lines.append(
         "_Generated without Bedrock (local fallback). Connect AWS profile `concrete` for richer LLM summaries._"
     )
-    return "\n".join(lines)
+    return _ensure_call_on_section("\n".join(lines), user)
+
+
+def _ensure_call_on_section(summary: str, user: UserProfile) -> str:
+    work = user.work_profile if isinstance(user.work_profile, dict) else {}
+    heading = str(work.get("call_on_heading") or "").strip()
+    if not heading:
+        heading = f"Call on {given_name(user)} if you need:"
+    items = [str(item).strip() for item in (work.get("call_on_for") or []) if str(item).strip()]
+    if not items or "if you need" in summary.lower():
+        return summary
+    lines = ["", f"**{heading}**", *[f"- {item}" for item in items]]
+    return summary.rstrip() + "\n" + "\n".join(lines) + "\n"
 
 
 class SummaryService:
@@ -103,12 +116,17 @@ class SummaryService:
             "You are profiling someone in the Meet The People agency network. "
             "The primary goal is to explain WHAT THEY DO at work so other platforms can route the right workflows "
             "(creative leadership vs data/analytics vs account vs engineering vs general leadership).\n"
+            "Readers include people at other marketing agencies in the network. "
             "Using ONLY the JSON context below (including WORK_PROFILE if present), write a markdown brief "
             "(250-400 words) with sections:\n"
             "## Role in plain language\n## Function & seniority\n## What their day-to-day likely involves\n"
             "## Evidence (titles, Slack, LinkedIn, knowledge base — cite sources)\n"
             "## Suggested platform workflows\n## Confidence & gaps\n"
-            "Be specific about titles and channel/topic signals. Do not invent clients or tools.\n\n"
+            "End the brief with this exact heading, using the person's first name: "
+            f"**Call on {given_name(user)} if you need:**\n"
+            "Under it, write 4-7 bullets a person at another agency could act on: when to bring this person "
+            "into a pitch, a live job, or a technical question. Use WORK_PROFILE.call_on_for when it is present, "
+            "and sharpen the wording. Do not restate the job title. Do not invent clients or tools.\n\n"
             f"WORK_PROFILE:\n{work_block}\n\n"
             f"CONTEXT:\n{context}"
         )
@@ -118,12 +136,12 @@ class SummaryService:
             resp = client.converse(
                 modelId=self.settings.bedrock_model_id,
                 messages=[{"role": "user", "content": [{"text": prompt}]}],
-                inferenceConfig={"maxTokens": 900, "temperature": 0.35},
+                inferenceConfig={"maxTokens": 1200, "temperature": 0.35},
             )
             parts = resp.get("output", {}).get("message", {}).get("content") or []
             text = "".join(p.get("text", "") for p in parts if "text" in p).strip()
             if text:
-                return text
+                return _ensure_call_on_section(text, user)
         except Exception:
             logger.exception("Bedrock user summary failed for %s", user.user_id)
             if not self.settings.llm_fallback_without_bedrock:

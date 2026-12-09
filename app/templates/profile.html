@@ -95,6 +95,14 @@
   {% if user.llm_summary_generated_at %}
   <p class="muted small">Generated {{ user.llm_summary_generated_at }}</p>
   {% endif %}
+  {% if wp.get('call_on_for') %}
+  <h3>{{ wp.get('call_on_heading') or 'Call on this person if you need:' }}</h3>
+  <ul>
+    {% for item in wp.call_on_for %}
+    <li>{{ item }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
   {% else %}
   <p class="muted">No user summary on this profile record yet. Use <strong>Generate user &amp; agency summaries</strong> above (wait for the summarize job to finish if offloaded).</p>
   {% endif %}

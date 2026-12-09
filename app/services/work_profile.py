@@ -19,6 +19,69 @@ from app.services.work_profile_taxonomy import (
 )
 
 
+def given_name(user: UserProfile) -> str:
+    name = (user.display_name or "").strip()
+    if name:
+        return name.split()[0]
+    local = (user.email or "").split("@", 1)[0].strip()
+    return local or "this person"
+
+
+def _call_on_for(function: str, seniority: str) -> list[str]:
+    """Reasons someone at another agency would bring this person in. Used when Bedrock is unavailable."""
+    leader = seniority in ("manager", "director", "vp", "c_suite", "founder")
+    if function == "creative":
+        bullets = [
+            "A creative point of view before a concept is locked",
+            "Help judging whether an idea will hold up in production",
+            "A partner for craft questions on a pitch or a live campaign",
+        ]
+    elif function == "data_analytics":
+        bullets = [
+            "A read on whether a measurement or reporting question is answerable",
+            "Help translating a client data ask into an analysis plan",
+            "A second opinion on what a performance result actually means",
+        ]
+    elif function == "media_performance":
+        bullets = [
+            "A plan for how media should be structured before money is committed",
+            "Help diagnosing why a campaign is or is not delivering",
+            "A partner for trafficking and performance questions mid-flight",
+        ]
+    elif function == "technology_engineering":
+        bullets = [
+            "A straight answer on whether a product, data, or platform idea can be built",
+            "Help scoping an engineering workstream before it is promised to a client",
+            "A technical partner when a job depends on an integration, pipeline, or internal tool",
+        ]
+        if leader:
+            bullets.append("Guidance on how much engineering effort a proposed build will take")
+    elif function == "account_client":
+        bullets = [
+            "Someone who can translate a client ask for the team that has to deliver it",
+            "Help deciding what to promise, and what to push back on, in a pitch",
+            "A partner for keeping a live account aligned across agencies",
+        ]
+    elif function == "strategy":
+        bullets = [
+            "A strategic frame before creative or media work starts",
+            "Help pressure-testing whether a brief is solving the right problem",
+            "A partner for the story a pitch needs to tell a client",
+        ]
+    elif function in ("leadership_general", "operations") or leader:
+        bullets = [
+            "A decision-maker when a cross-agency job needs a yes or a no",
+            "Help unblocking work that is stuck between teams",
+            "A partner for staffing and priority calls on a shared client",
+        ]
+    else:
+        bullets = [
+            "A relevant specialist to pressure-test an approach before it goes to a client",
+            "Help finding the right person in their agency for a specific ask",
+        ]
+    return bullets
+
+
 def _pick_title(*candidates: str | None) -> str | None:
     for c in candidates:
         if c and str(c).strip():
@@ -291,6 +354,8 @@ def _heuristic_work_profile(user: UserProfile, work_ctx: dict[str, Any]) -> dict
         "discipline_tags": [],
         "is_people_leader": seniority in ("manager", "director", "vp", "c_suite"),
         "work_focus_phrases": [],
+        "call_on_heading": f"Call on {given_name(user)} if you need:",
+        "call_on_for": _call_on_for(function, seniority),
         "suggested_workflows": workflows or ["unknown"],
         "confidence": confidence,
         "reasoning": (
@@ -324,6 +389,7 @@ def infer_work_profile(
         '  "discipline_tags": string[] (e.g. brand, performance, UX, B2B),\n'
         '  "is_people_leader": boolean,\n'
         '  "work_focus_phrases": string[] (3-8 short phrases: what they actually work on),\n'
+        '  "call_on_for": string[] (4-7 bullets),\n'
         f'  "suggested_workflows": string[] (pick from {json.dumps(list(SUGGESTED_WORKFLOWS))}, 2-6 items),\n'
         '  "confidence": number 0-1,\n'
         '  "reasoning": string (2-4 sentences citing sources),\n'
@@ -335,7 +401,13 @@ def infer_work_profile(
         "- Use calendar_meeting_patterns (who they meet often, external vs same-domain) for network and segment hints.\n"
         "- Distinguish creative leadership vs data/analytics vs engineering vs account management.\n"
         "- Do not invent employers, clients, or tools not in the context.\n"
-        "- Low confidence if titles are missing or contradictory; never invent high confidence.\n\n"
+        "- Low confidence if titles are missing or contradictory; never invent high confidence.\n"
+        "- call_on_for is for people at other marketing agencies in this network "
+        "(account, creative, strategy, media, analytics), not for this person's own team.\n"
+        "- Each call_on_for bullet is a concrete reason to bring them into a job: the problem they can help with. "
+        "Do not restate the job title or copy work_focus_phrases.\n"
+        "- If the record is thin, keep those bullets broader and still useful. "
+        "Do not invent specialties, clients, or tools to make them sound specific.\n\n"
         f"WORK_CONTEXT:\n{json.dumps(work_ctx, indent=2, default=str)}\n\n"
         f"FULL_ENRICHMENT:\n{json.dumps(identity_ctx, indent=2, default=str)}"
     )
@@ -345,13 +417,25 @@ def infer_work_profile(
         resp = client.converse(
             modelId=settings.bedrock_model_id,
             messages=[{"role": "user", "content": [{"text": prompt}]}],
-            inferenceConfig={"maxTokens": 900, "temperature": 0.25},
+            inferenceConfig={"maxTokens": 1100, "temperature": 0.25},
         )
         parts = resp.get("output", {}).get("message", {}).get("content") or []
         raw = "".join(p.get("text", "") for p in parts if "text" in p).strip()
         parsed = _parse_json_object(raw)
         parsed["status"] = "ok"
         parsed["method"] = "bedrock"
+        bullets = [
+            str(item).strip().lstrip("-").strip()
+            for item in (parsed.get("call_on_for") or [])
+            if str(item).strip()
+        ]
+        if not bullets:
+            bullets = _call_on_for(
+                str(parsed.get("function") or "unknown"),
+                str(parsed.get("seniority") or "unknown"),
+            )
+        parsed["call_on_for"] = bullets[:7]
+        parsed["call_on_heading"] = f"Call on {given_name(user)} if you need:"
         parsed["title_signals"] = work_ctx.get("title_signals")
         parsed["generated_at"] = utc_now().isoformat()
         if user.account_kind == "provisional" and float(parsed.get("confidence") or 0) > 0.55:

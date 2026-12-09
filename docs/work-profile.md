@@ -15,6 +15,8 @@ The machine-readable artifact is `user.work_profile` (JSON). The markdown `user.
 | `seniority` | `director`, `manager`, `senior_ic`, … |
 | `agency_orientation` | Creative vs analytics vs full-service shop (when inferable) |
 | `work_focus_phrases` | Short phrases for day-to-day work |
+| `call_on_heading` | Label for other agencies, e.g. `Call on William if you need:` |
+| `call_on_for` | Bullets: why someone at another agency should bring this person in |
 | `suggested_workflows` | Stable IDs for routing (see `work_profile_taxonomy.py`) |
 | `confidence` / `evidence_gaps` | Honest limits for product UX |
 
