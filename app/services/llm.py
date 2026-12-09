@@ -1,4 +1,5 @@
 import json
+import logging
 from typing import Any
 
 from app.config import Settings
@@ -6,6 +7,8 @@ from app.models.domain import AgencyProfile, UserProfile, utc_now
 from app.services.bedrock_session import bedrock_runtime_client
 from app.services.agency_context import build_agency_llm_context
 from app.services.enrichment_snapshot import build_llm_context
+
+logger = logging.getLogger(__name__)
 
 
 def _fallback_summary(user: UserProfile, agency: AgencyProfile | None) -> str:
@@ -122,6 +125,7 @@ class SummaryService:
             if text:
                 return text
         except Exception:
+            logger.exception("Bedrock user summary failed for %s", user.user_id)
             if not self.settings.llm_fallback_without_bedrock:
                 raise
 
@@ -180,6 +184,7 @@ class SummaryService:
             if text:
                 return text
         except Exception:
+            logger.exception("Bedrock agency summary failed for %s", agency.agency_id)
             if not self.settings.llm_fallback_without_bedrock:
                 raise
 
