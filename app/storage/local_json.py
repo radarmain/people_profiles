@@ -62,24 +62,54 @@ class LocalJsonStore(ProfileStore):
         safe = agency_id.replace("/", "_")
         return self.agencies_dir / f"{safe}.json"
 
-    def get_user(self, user_id: str) -> UserProfile | None:
+    def _read_user_json(self, user_id: str, seen: set[str] | None = None) -> dict | None:
+        if user_id in (seen or set()):
+            return None
         path = self._user_path(user_id)
         if not path.exists():
             return None
-        return UserProfile.model_validate_json(path.read_text())
+        data = json.loads(path.read_text())
+        alias = data.get("alias_of")
+        if alias:
+            return self._read_user_json(str(alias), (seen or set()) | {user_id})
+        return data
+
+    def get_user(self, user_id: str) -> UserProfile | None:
+        data = self._read_user_json(user_id)
+        if not data:
+            return None
+        return UserProfile.model_validate(data)
+
+    def list_users_by_email(self, email: str) -> list[UserProfile]:
+        normalized = email.strip().lower()
+        matches: list[UserProfile] = []
+        for path in self.users_dir.glob("*.json"):
+            data = json.loads(path.read_text())
+            if data.get("alias_of"):
+                continue
+            if str(data.get("email") or "").lower() != normalized:
+                continue
+            matches.append(UserProfile.model_validate(data))
+        return sorted(matches, key=lambda user: user.created_at)
 
     def get_user_by_email(self, email: str) -> UserProfile | None:
-        normalized = email.strip().lower()
-        for path in self.users_dir.glob("*.json"):
-            user = UserProfile.model_validate_json(path.read_text())
-            if user.email.lower() == normalized:
-                return user
-        return None
+        matches = self.list_users_by_email(email)
+        members = [user for user in matches if not user.is_provisional]
+        chosen = members or matches
+        return chosen[0] if chosen else None
 
     def save_user(self, user: UserProfile) -> UserProfile:
         user.touch()
         self._user_path(user.user_id).write_text(user.model_dump_json(indent=2))
         return user
+
+    def put_user_alias(self, alias_user_id: str, canonical_user_id: str, email: str) -> None:
+        payload = {
+            "user_id": alias_user_id,
+            "alias_of": canonical_user_id,
+            "email": email.strip().lower(),
+        }
+        self._user_path(alias_user_id).write_text(json.dumps(payload, indent=2))
 
     def get_agency(self, agency_id: str) -> AgencyProfile | None:
         path = self._agency_path(agency_id)
@@ -95,7 +125,10 @@ class LocalJsonStore(ProfileStore):
     def list_users(self) -> list[UserProfile]:
         users: list[UserProfile] = []
         for path in self.users_dir.glob("*.json"):
-            users.append(UserProfile.model_validate_json(path.read_text()))
+            data = json.loads(path.read_text())
+            if data.get("alias_of"):
+                continue
+            users.append(UserProfile.model_validate(data))
         return sorted(users, key=lambda u: (u.email or "").lower())
 
     def list_agencies(self) -> list[AgencyProfile]:

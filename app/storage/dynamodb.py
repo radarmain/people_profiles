@@ -96,34 +96,69 @@ class DynamoDBStore(ProfileStore):
             ]
         return sorted(profiles, key=lambda p: (p.display_name or p.email).lower())
 
-    def get_user(self, user_id: str) -> UserProfile | None:
+    def _load_user_item(self, user_id: str, seen: set[str] | None = None) -> dict[str, Any] | None:
+        if user_id in (seen or set()):
+            return None
         resp = self.users.get_item(Key={"user_id": user_id})
         item = resp.get("Item")
         if not item:
             return None
-        return UserProfile.model_validate(_deserialize(item))
+        data = _deserialize(item)
+        alias = data.get("alias_of")
+        if alias:
+            return self._load_user_item(str(alias), (seen or set()) | {user_id})
+        return data
+
+    def get_user(self, user_id: str) -> UserProfile | None:
+        data = self._load_user_item(user_id)
+        if not data:
+            return None
+        return UserProfile.model_validate(data)
+
+    def list_users_by_email(self, email: str) -> list[UserProfile]:
+        normalized = email.strip().lower()
+        matches: list[UserProfile] = []
+        query_kwargs: dict[str, Any] = {
+            "IndexName": "email-index",
+            "KeyConditionExpression": "email = :e",
+            "ExpressionAttributeValues": {":e": normalized},
+        }
+        try:
+            while True:
+                resp = self.users.query(**query_kwargs)
+                for item in resp.get("Items") or []:
+                    data = _deserialize(item)
+                    if data.get("alias_of"):
+                        continue
+                    matches.append(UserProfile.model_validate(data))
+                token = resp.get("LastEvaluatedKey")
+                if not token:
+                    break
+                query_kwargs["ExclusiveStartKey"] = token
+        except ClientError:
+            return []
+        return sorted(matches, key=lambda user: user.created_at)
 
     def get_user_by_email(self, email: str) -> UserProfile | None:
-        normalized = email.strip().lower()
-        try:
-            resp = self.users.query(
-                IndexName="email-index",
-                KeyConditionExpression="email = :e",
-                ExpressionAttributeValues={":e": normalized},
-                Limit=1,
-            )
-        except ClientError:
-            return None
-        items = resp.get("Items") or []
-        if not items:
-            return None
-        return UserProfile.model_validate(_deserialize(items[0]))
+        matches = self.list_users_by_email(email)
+        members = [user for user in matches if not user.is_provisional]
+        chosen = members or matches
+        return chosen[0] if chosen else None
 
     def save_user(self, user: UserProfile) -> UserProfile:
         user.touch()
         payload = json.loads(user.model_dump_json())
         self.users.put_item(Item=_serialize(payload))
         return user
+
+    def put_user_alias(self, alias_user_id: str, canonical_user_id: str, email: str) -> None:
+        self.users.put_item(
+            Item={
+                "user_id": alias_user_id,
+                "alias_of": canonical_user_id,
+                "email": email.strip().lower(),
+            }
+        )
 
     def get_agency(self, agency_id: str) -> AgencyProfile | None:
         resp = self.agencies.get_item(Key={"agency_id": agency_id})
@@ -144,7 +179,10 @@ class DynamoDBStore(ProfileStore):
         while True:
             resp = self.users.scan(**scan_kwargs)
             for item in resp.get("Items") or []:
-                users.append(UserProfile.model_validate(_deserialize(item)))
+                data = _deserialize(item)
+                if data.get("alias_of"):
+                    continue
+                users.append(UserProfile.model_validate(data))
             token = resp.get("LastEvaluatedKey")
             if not token:
                 break

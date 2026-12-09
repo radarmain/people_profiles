@@ -4,7 +4,7 @@
 
 | Field | Description |
 |-------|-------------|
-| `user_id` | Primary key (Google `sub`, or `prov_…` for provisional) |
+| `user_id` | Primary key of the surviving profile (Google `sub`, or `prov_…` for provisional). A later Google subject for the same email is stored on `google.subject_ids` and the old id becomes an alias that resolves to this record. |
 | `account_kind` | `member` (signed in) or `provisional` (calendar-discovered) |
 | `email`, `email_domain` | Identity and agency linkage |
 | `display_name`, `picture_url` | From Google or calendar display name |

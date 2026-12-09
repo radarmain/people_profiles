@@ -8,9 +8,8 @@ from fastapi.responses import RedirectResponse
 from app.config import get_settings
 from app.dependencies import require_user
 from app.models.domain import UserProfile
-from app.services.agency import domain_from_email, ensure_user_agency
 from app.services.core_profiles import seed_user_from_core_profile
-from app.services.provisional_user import merge_provisional_into_member
+from app.services.identity_merge import resolve_google_login
 from app.services._user_profiles_jobs import JOB_ENRICH, dispatch_user_profiles_job
 from app.storage.factory import get_store
 
@@ -93,55 +92,32 @@ async def google_callback(request: Request):
         )
 
     store = get_store()
-    existing = store.get_user(user_id)
-    by_email = store.get_user_by_email(email)
-
-    # Prefer OAuth tokens from the Google-sub record; fall back to provisional.
-    prev_oauth = (existing.google.get("_oauth") if existing else None) or {}
-    if not prev_oauth and by_email and by_email.is_provisional:
-        prev_oauth = (by_email.google.get("_oauth") if by_email.google else None) or {}
-    refresh_token = token.get("refresh_token") or prev_oauth.get("refresh_token")
+    prior_matches = store.list_users_by_email(email)
+    prior_oauth: dict = {}
+    for prior in prior_matches:
+        oauth_blob = (prior.google or {}).get("_oauth") or {}
+        if oauth_blob.get("refresh_token"):
+            prior_oauth = oauth_blob
+            break
+    by_sub = store.get_user(user_id)
+    if not prior_oauth and by_sub:
+        prior_oauth = (by_sub.google or {}).get("_oauth") or {}
     google_bundle = {
         "openid": dict(userinfo),
         "_oauth": {
             "access_token": token.get("access_token"),
-            "refresh_token": refresh_token,
+            "refresh_token": token.get("refresh_token") or prior_oauth.get("refresh_token"),
             "expires_at": token.get("expires_at"),
         },
     }
-
-    if existing:
-        user = existing
-        user.account_kind = "member"
-        user.google = google_bundle
-        user.display_name = userinfo.get("name") or user.display_name
-        user.picture_url = userinfo.get("picture") or user.picture_url
-        user.email = email
-        user.email_domain = domain_from_email(email)
-        store.save_user(user)
-        ensure_user_agency(store, user)
-    elif by_email and by_email.is_provisional:
-        user = merge_provisional_into_member(
-            store,
-            provisional=by_email,
-            google_sub=user_id,
-            email=email,
-            display_name=userinfo.get("name"),
-            picture_url=userinfo.get("picture"),
-            google_bundle=google_bundle,
-        )
-    else:
-        user = UserProfile(
-            user_id=user_id,
-            email=email,
-            email_domain=domain_from_email(email),
-            display_name=userinfo.get("name"),
-            picture_url=userinfo.get("picture"),
-            account_kind="member",
-            google=google_bundle,
-        )
-        store.save_user(user)
-        ensure_user_agency(store, user)
+    user = resolve_google_login(
+        store,
+        google_sub=user_id,
+        email=email,
+        display_name=userinfo.get("name"),
+        picture_url=userinfo.get("picture"),
+        google_bundle=google_bundle,
+    )
 
     seed_user_from_core_profile(store, user)
     store.save_user(user)
