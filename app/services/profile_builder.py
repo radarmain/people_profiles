@@ -7,6 +7,7 @@ from app.services.agency import ensure_user_agency
 from app.services.calendar_network_sync import sync_calendar_network
 from app.services.google_enrichment import enrich_google
 from app.services.hibob import HiBobClient
+from app.services.hubspot import HubSpotClient
 from app.services.core_profiles import seed_user_from_core_profile
 from app.services.identity_resolve import resolve_identity_name
 from app.services.linkedin_lookup import enrich_linkedin
@@ -58,6 +59,12 @@ async def _enrich_shared_sources(store: ProfileStore, settings: Settings, user: 
                 user.hibob = {"status": "error", "message": str(exc)}
         else:
             user.hibob = {"status": "not_configured"}
+
+    hubspot_client = HubSpotClient(settings)
+    try:
+        user.hubspot = await hubspot_client.find_by_email(user.email)
+    except Exception as exc:  # noqa: BLE001
+        user.hubspot = {"status": "error", "message": str(exc)}
 
     if settings.bedrock_kb_configured:
         try:

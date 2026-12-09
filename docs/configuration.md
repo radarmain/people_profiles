@@ -81,6 +81,14 @@ Default scopes: `users:read`, `users:read.email`, `users.profile:read`, `team:re
 
 If ID/token empty, HiBob enrichment is skipped (`status: not_configured`).
 
+## HubSpot
+
+| Variable | Description |
+|----------|-------------|
+| `HUBSPOT_API_KEY` | Private app token with read access to contacts and companies |
+
+Stored in the production Secrets Manager JSON under `HUBSPOT_API_KEY`. If empty, HubSpot enrichment is skipped (`status: not_configured`). The integration only searches; it does not create or update HubSpot records.
+
 ## Bedrock (LLM)
 
 | Variable | Default | Description |

@@ -14,6 +14,7 @@
 | `internal` | Stub / future internal APIs |
 | `knowledge_base` | Bedrock Retrieve results |
 | `linkedin` | Lookup status, URL, confidence, summary |
+| `hubspot` | CRM contact and associated company looked up by email |
 | `network_associations` | Bidirectional meeting edges + closeness scores |
 | `agency_id` | Same as email domain |
 | `work_profile` | Structured role/function JSON for workflow routing |

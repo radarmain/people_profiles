@@ -128,6 +128,7 @@ def build_llm_context(user: UserProfile, agency: AgencyProfile | None) -> dict[s
         "slack": _slack_snapshot(user.slack) if user.slack_connected else None,
         "hibob": hibob.get("normalized"),
         "hibob_status": hibob.get("status"),
+        "hubspot": as_dict(user.hubspot) or None,
         "internal": as_dict(user.internal),
         "knowledge_base": _knowledge_base_snapshot(user.knowledge_base),
         "linkedin": _linkedin_snapshot(user.linkedin),

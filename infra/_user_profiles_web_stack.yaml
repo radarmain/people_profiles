@@ -12,7 +12,7 @@ Parameters:
     Type: String
   SecretArn:
     Type: String
-    Description: Secrets Manager JSON secret with APP_SECRET_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, HIBOB_SERVICE_USER_ID, HIBOB_SERVICE_USER_TOKEN, EXTERNAL_API_KEYS
+    Description: Secrets Manager JSON secret with APP_SECRET_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, HIBOB_SERVICE_USER_ID, HIBOB_SERVICE_USER_TOKEN, HUBSPOT_API_KEY, EXTERNAL_API_KEYS
   DDBUsersTable:
     Type: String
     Default: _user_profiles_users
@@ -182,6 +182,8 @@ Resources:
               ValueFrom: !Sub "${SecretArn}:HIBOB_SERVICE_USER_ID::"
             - Name: HIBOB_SERVICE_USER_TOKEN
               ValueFrom: !Sub "${SecretArn}:HIBOB_SERVICE_USER_TOKEN::"
+            - Name: HUBSPOT_API_KEY
+              ValueFrom: !Sub "${SecretArn}:HUBSPOT_API_KEY::"
             - Name: EXTERNAL_API_KEYS
               ValueFrom: !Sub "${SecretArn}:EXTERNAL_API_KEYS::"
           LogConfiguration:

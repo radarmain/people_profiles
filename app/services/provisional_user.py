@@ -147,6 +147,7 @@ def merge_provisional_into_member(
         internal=as_dict(provisional.internal),
         knowledge_base=as_dict(provisional.knowledge_base),
         linkedin=as_dict(provisional.linkedin),
+        hubspot=as_dict(provisional.hubspot),
         work_profile=as_dict(provisional.work_profile),
         network_associations=as_dict(provisional.network_associations),
         slack_connected=provisional.slack_connected,

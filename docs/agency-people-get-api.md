@@ -34,6 +34,7 @@ The list covers generated profiles (signed-in members and provisional profiles).
 | GET | `/api/v1/people` | `q`, `agency_id` | `{ "people": [ merged… ], "count": N }` |
 | GET | `/api/v1/people/{user_id}` | | `{ "person": merged }` |
 | GET | `/api/v1/people/lookup` | `email` and/or `name` | `{ "people": [ merged… ], "count": N }` |
+| POST | `/api/v1/people` | JSON body `{ "email": "person@agency.com" }` | `{ "created": bool, "job": {…}, "person": merged }` |
 
 `q` on the list is a case-insensitive substring of email, display name, email domain, or user id. `agency_id` keeps only people whose `agency_id` equals that value (an email domain such as `acme.com`).
 
@@ -43,6 +44,8 @@ Lookup is for when the caller does not have a `user_id`:
 - `name` is a case-insensitive substring of `display_name`. Several people can match; the response lists every match.
 - Pass both to require the email and the name together.
 - No `email` and no `name` returns `400`. Zero matches returns `404` with `Person not found`.
+
+`POST /api/v1/people` is how another system asks this app to learn a person. Send `{ "email": "person@agency.com" }`. If that email already has a profile, the call reuses it. If not, it creates a provisional profile. Either way it then runs enrichment in the request: HiBob, HubSpot, the knowledge base, and LinkedIn, plus Google, Slack, and calendar when that profile has already connected them. The response is the merged person, including `hubspot` when HubSpot has a contact. The call can take a while because it waits for those sources.
 
 `GET /api/v1/users` and `GET /api/v1/users/{user_id}` still return the generated profile only, under `users` / `user`. Prefer `/people` for the merged document.
 
@@ -87,6 +90,11 @@ curl -H "X-API-Key: $EXTERNAL_API_KEY" \
 
 curl -H "Authorization: Bearer $EXTERNAL_API_KEY" \
   http://127.0.0.1:8080/api/v1/people/USER_ID
+
+curl -H "X-API-Key: $EXTERNAL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ada@acme.com"}' \
+  http://127.0.0.1:8080/api/v1/people
 
 curl -H "X-API-Key: $EXTERNAL_API_KEY" \
   "http://127.0.0.1:8080/api/v1/people/lookup?email=ada@acme.com"

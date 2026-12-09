@@ -132,6 +132,16 @@ def collect_title_signals(user: UserProfile) -> list[dict[str, str]]:
             }
         )
 
+    hubspot = as_dict(user.hubspot)
+    if hubspot.get("status") == "ok" and hubspot.get("title"):
+        signals.append(
+            {
+                "source": "hubspot",
+                "title": str(hubspot["title"]),
+                "org": str(hubspot.get("company_name") or ""),
+            }
+        )
+
     linkedin = as_dict(user.linkedin)
     if linkedin.get("status") == "ok" and linkedin.get("title"):
         # Defense: never treat a name-mismatched LinkedIn title as a role signal.

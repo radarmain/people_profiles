@@ -10,9 +10,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from app.models.domain import AgencyProfile, UserProfile
+from app.models.domain import AgencyProfile, UserProfile, utc_now
 from app.services.agency import domain_from_email, ensure_user_agency
-from app.services.provisional_user import merge_provisional_into_member
+from app.services.provisional_user import merge_provisional_into_member, provisional_user_id_for_email
 from app.services.safe_dict import as_dict
 from app.storage.base import ProfileStore
 
@@ -183,6 +183,7 @@ def _rewrite_user_refs(user: UserProfile, old_id: str, new_id: str) -> bool:
         "internal",
         "knowledge_base",
         "linkedin",
+        "hubspot",
         "work_profile",
         "network_associations",
         "processing_status",
@@ -227,6 +228,7 @@ def fold_user_into(store: ProfileStore, survivor: UserProfile, other: UserProfil
     survivor.internal = _prefer_blob(as_dict(survivor.internal), as_dict(other.internal))
     survivor.knowledge_base = _prefer_blob(as_dict(survivor.knowledge_base), as_dict(other.knowledge_base))
     survivor.linkedin = _prefer_blob(as_dict(survivor.linkedin), as_dict(other.linkedin))
+    survivor.hubspot = _prefer_blob(as_dict(survivor.hubspot), as_dict(other.hubspot))
     if _confidence(other) > _confidence(survivor):
         survivor.work_profile = as_dict(other.work_profile)
         survivor.work_profile_generated_at = other.work_profile_generated_at
@@ -305,6 +307,37 @@ def apply_google_login(
     if picture_url:
         user.picture_url = picture_url
     return user
+
+
+def ensure_user_for_email(store: ProfileStore, email: str) -> tuple[UserProfile, bool]:
+    """Return the profile for this email, creating a provisional record when none exists."""
+
+    normalized = email.strip().lower()
+    if "@" not in normalized or normalized.startswith("@") or normalized.endswith("@"):
+        raise ValueError("A valid email is required")
+    matches = store.list_users_by_email(normalized)
+    if len(matches) > 1:
+        return merge_users(store, matches), False
+    if len(matches) == 1:
+        return matches[0], False
+
+    user_id = provisional_user_id_for_email(normalized)
+    existing = store.get_user(user_id)
+    if existing:
+        return existing, False
+    user = UserProfile(
+        user_id=user_id,
+        email=normalized,
+        email_domain=domain_from_email(normalized),
+        account_kind="provisional",
+        google={
+            "discovered_via": "api",
+            "discovered_at": utc_now().isoformat(),
+        },
+    )
+    store.save_user(user)
+    ensure_user_agency(store, user)
+    return store.get_user(user_id) or user, True
 
 
 def resolve_google_login(

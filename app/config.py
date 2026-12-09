@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     hibob_service_user_token: str = ""
     hibob_api_base: str = "https://api.hibob.com/v1"
 
+    hubspot_api_key: str = ""
+
     bedrock_model_id: str = "amazon.nova-lite-v1:0"
     llm_fallback_without_bedrock: bool = True
 
@@ -150,6 +152,10 @@ class Settings(BaseSettings):
     @property
     def hibob_configured(self) -> bool:
         return bool(self.hibob_service_user_id and self.hibob_service_user_token)
+
+    @property
+    def hubspot_configured(self) -> bool:
+        return bool(self.hubspot_api_key.strip())
 
     @property
     def bedrock_kb_region(self) -> str:

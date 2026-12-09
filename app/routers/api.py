@@ -1,9 +1,12 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from app.dependencies import require_api_key, require_user
 from app.models.domain import AgencyProfile, CoreProfile, UserProfile
+from app.services.identity_merge import ensure_user_for_email
+from app.services.job_runner import run_enrich_job
 from app.services.redact import redact_user_payload
 from app.storage.factory import get_store
 
@@ -104,6 +107,7 @@ def _merged_person(
             "internal": {},
             "knowledge_base": {},
             "linkedin": {},
+            "hubspot": {},
             "work_profile": {},
             "network_associations": {},
             "slack_connected": False,
@@ -168,6 +172,31 @@ def list_people(
         for user in _filter_people(store.list_users(), q=q, agency_id=agency_id)
     ]
     return {"people": people, "count": len(people)}
+
+
+class PrimePersonRequest(BaseModel):
+    email: str = Field(description="Work email to find or create, then enrich from connected systems")
+
+
+@external_router.post("/people")
+async def prime_person(body: PrimePersonRequest):
+    """Find or create a person by email and refresh every connected source."""
+
+    try:
+        user, created = ensure_user_for_email(get_store(), body.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await run_enrich_job(user.user_id)
+    refreshed = get_store().get_user(user.user_id) or user
+    return {
+        "created": created,
+        "job": {
+            "type": "enrich",
+            "mode": "inline",
+            "state": (refreshed.processing_status or {}).get("state"),
+        },
+        "person": _merged_for_user(refreshed),
+    }
 
 
 @external_router.get("/people/lookup")

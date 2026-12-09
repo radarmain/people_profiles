@@ -39,6 +39,7 @@ _USER_BLOB_FIELDS = (
     "internal",
     "knowledge_base",
     "linkedin",
+    "hubspot",
     "work_profile",
     "network_associations",
     "processing_status",
@@ -62,6 +63,7 @@ class UserProfile(BaseModel):
     internal: dict[str, Any] = Field(default_factory=dict)
     knowledge_base: dict[str, Any] = Field(default_factory=dict)
     linkedin: dict[str, Any] = Field(default_factory=dict)
+    hubspot: dict[str, Any] = Field(default_factory=dict)
     work_profile: dict[str, Any] = Field(default_factory=dict)
     network_associations: dict[str, Any] = Field(default_factory=dict)
 
