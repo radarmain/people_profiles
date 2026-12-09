@@ -42,7 +42,7 @@
   </form>
 </div>
 <p class="muted small">
-  Refreshes LinkedIn / HiBob / KB (and Google/Calendar when available), then infers role from titles,
+  Refreshes LinkedIn / HiBob / HubSpot / KB (and Google/Calendar when available), then infers role from titles,
   LinkedIn, and meeting-network closeness. LinkedIn is rejected when the profile name conflicts with this identity.
 </p>
 <script>
@@ -61,6 +61,7 @@
     <li><span>Calendar</span> <em>{{ subject_row.calendar_status or '—' }}</em></li>
     <li><span>LinkedIn</span> <em>{{ subject_row.linkedin_status or '—' }}</em></li>
     <li><span>HiBob</span> <em>{{ subject_row.hibob_status or '—' }}</em></li>
+    <li><span>HubSpot</span> <em>{{ subject_row.hubspot_status or '—' }}</em></li>
     <li><span>Knowledge base</span> <em>{{ subject_row.kb_status or '—' }}</em></li>
     <li><span>User summary</span> <em>{% if subject_row.has_user_summary %}stored{% else %}—{% endif %}</em></li>
     <li><span>Last job</span> <em>{{ subject_row.job_state or '—' }}</em></li>
@@ -85,6 +86,32 @@
     </li>
     {% endfor %}
   </ul>
+</section>
+{% endif %}
+
+{% set hs = subject.hubspot if subject.hubspot else {} %}
+{% if hs.get('status') %}
+<section class="card">
+  <h2>HubSpot</h2>
+  {% if hs.status == 'ok' %}
+  <ul class="source-list">
+    <li><span>Name</span> <em>{{ hs.name or '—' }}</em></li>
+    <li><span>Title</span> <em>{{ hs.title or '—' }}</em></li>
+    <li><span>Company</span> <em>{{ hs.company_name or '—' }}</em></li>
+    <li><span>Lifecycle</span> <em>{{ hs.lifecycle_stage or '—' }}</em></li>
+    <li><span>Lead status</span> <em>{{ hs.lead_status or '—' }}</em></li>
+    <li><span>Phone</span> <em>{{ hs.phone or '—' }}</em></li>
+    <li><span>Location</span> <em>{{ [hs.city, hs.state, hs.country]|select|join(', ') or '—' }}</em></li>
+    {% if hs.linkedin_url %}<li><span>LinkedIn</span> <em><a href="{{ hs.linkedin_url }}">{{ hs.linkedin_url }}</a></em></li>{% endif %}
+    {% if hs.company %}
+    <li><span>Company domain</span> <em>{{ hs.company.domain or '—' }}</em></li>
+    <li><span>Industry</span> <em>{{ hs.company.industry or '—' }}</em></li>
+    <li><span>Employees</span> <em>{{ hs.company.employee_count or '—' }}</em></li>
+    {% endif %}
+  </ul>
+  {% else %}
+  <p class="muted">{{ hs.status }}{% if hs.message %} — {{ hs.message }}{% endif %}</p>
+  {% endif %}
 </section>
 {% endif %}
 

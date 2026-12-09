@@ -49,6 +49,7 @@ def user_admin_row(user: UserProfile) -> dict[str, Any]:
         "mtp_calendar_edges": network_edges,
         "linkedin_status": as_dict(user.linkedin).get("status"),
         "hibob_status": as_dict(user.hibob).get("status"),
+        "hubspot_status": as_dict(user.hubspot).get("status"),
         "kb_status": as_dict(user.knowledge_base).get("status"),
         "has_user_summary": bool(user.llm_summary),
         "has_work_profile": bool(wp.get("status") == "ok" or wp.get("primary_role_label")),

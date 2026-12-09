@@ -266,6 +266,7 @@
       <li><span>Calendar</span> <em>{{ user.google.get('calendar', {}).get('status', 'pending') if user.google else 'pending' }}</em></li>
       <li><span>Slack</span> {% if user.slack_connected %}<em>connected</em>{% else %}<em>missing</em>{% endif %}</li>
       <li><span>HiBob</span> <em>{{ user.hibob.get('status', 'loaded') if user.hibob else 'empty' }}</em></li>
+      <li><span>HubSpot</span> <em>{{ user.hubspot.get('status', 'empty') if user.hubspot else 'empty' }}</em></li>
       <li><span>Knowledge base</span> <em>{{ user.knowledge_base.get('status', 'empty') if user.knowledge_base else 'empty' }}</em></li>
       <li><span>LinkedIn</span> <em>{{ user.linkedin.get('status', 'empty') if user.linkedin else 'empty' }}</em></li>
       <li><span>Internal</span> <em>{{ user.internal.get('tools', {}).get('status', 'stub') }}</em></li>
