@@ -6,7 +6,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 from app.models.domain import AgencyProfile, CoreProfile, UserProfile
-from app.storage.base import ProfileStore
+from app.storage.base import ROSTER_CORE_KEYS, ROSTER_USER_KEYS, ProfileStore
 
 
 def _serialize(obj: Any) -> Any:
@@ -68,6 +68,17 @@ class DynamoDBStore(ProfileStore):
         items = resp.get("Items") or []
         return CoreProfile.model_validate(_deserialize(items[0])) if items else None
 
+    def get_core_role_by_email(self, email: str) -> CoreProfile | None:
+        resp = self.core_profiles.query(
+            IndexName="email-index",
+            KeyConditionExpression="email = :e",
+            ExpressionAttributeValues={":e": email.strip().lower()},
+            ProjectionExpression=", ".join(ROSTER_CORE_KEYS),
+            Limit=1,
+        )
+        items = resp.get("Items") or []
+        return CoreProfile.model_validate(_deserialize(items[0])) if items else None
+
     def save_core_profile(self, profile: CoreProfile) -> CoreProfile:
         profile.touch()
         payload = json.loads(profile.model_dump_json())
@@ -96,22 +107,36 @@ class DynamoDBStore(ProfileStore):
             ]
         return sorted(profiles, key=lambda p: (p.display_name or p.email).lower())
 
-    def _load_user_item(self, user_id: str, seen: set[str] | None = None) -> dict[str, Any] | None:
+    def _load_user_item(
+        self,
+        user_id: str,
+        seen: set[str] | None = None,
+        projection: tuple[str, ...] | None = None,
+    ) -> dict[str, Any] | None:
         if user_id in (seen or set()):
             return None
-        resp = self.users.get_item(Key={"user_id": user_id})
+        kwargs: dict[str, Any] = {"Key": {"user_id": user_id}}
+        if projection:
+            kwargs["ProjectionExpression"] = ", ".join(projection)
+        resp = self.users.get_item(**kwargs)
         item = resp.get("Item")
         if not item:
             return None
         data = _deserialize(item)
         alias = data.get("alias_of")
         if alias:
-            return self._load_user_item(str(alias), (seen or set()) | {user_id})
+            return self._load_user_item(str(alias), (seen or set()) | {user_id}, projection)
         return data
 
     def get_user(self, user_id: str) -> UserProfile | None:
         data = self._load_user_item(user_id)
         if not data:
+            return None
+        return UserProfile.model_validate(data)
+
+    def get_roster_user(self, user_id: str) -> UserProfile | None:
+        data = self._load_user_item(user_id, projection=ROSTER_USER_KEYS)
+        if not data or data.get("alias_of"):
             return None
         return UserProfile.model_validate(data)
 

@@ -476,7 +476,7 @@ def get_agency(
     payload: dict[str, Any] = {"agency": _dump_agency(agency)}
     if include_members:
         paging = members_limit is not None or members_offset > 0 or bool(members_q.strip())
-        if paging:
+        if chosen_members == "card" or paging:
             members, total = _member_page(
                 store,
                 agency,
@@ -493,10 +493,7 @@ def get_agency(
                 if not user:
                     continue
                 core = cores.get(user.email.lower())
-                if chosen_members == "card":
-                    members.append(_person_card(user, core))
-                else:
-                    members.append(_merged_person(user, core, agency))
+                members.append(_merged_person(user, core, agency))
             total = len(members)
         payload["members"] = members
         payload["members_view"] = chosen_members
@@ -518,29 +515,37 @@ def _member_page(
     """Merge one slice of an agency's members. The total is the filtered id count."""
     needle = query.strip().lower()
     ids: list[str] = []
+    loaded: dict[str, UserProfile] = {}
     for user_id in agency.member_user_ids:
         if not needle:
             ids.append(user_id)
             continue
-        user = store.get_user(user_id)
+        user = store.get_roster_user(user_id) if view == "card" else store.get_user(user_id)
         if not user:
             continue
-        work = user.work_profile if isinstance(user.work_profile, dict) else {}
-        role = str(work.get("primary_role_label") or "")
-        haystack = f"{user.email} {user.display_name or ''} {role}".lower()
+        if view == "card":
+            haystack = f"{user.email} {user.display_name or ''}".lower()
+        else:
+            work = user.work_profile if isinstance(user.work_profile, dict) else {}
+            role = str(work.get("primary_role_label") or "")
+            haystack = f"{user.email} {user.display_name or ''} {role}".lower()
         if needle in haystack:
             ids.append(user_id)
+            loaded[user_id] = user
     total = len(ids)
     window = ids[offset:] if limit is None else ids[offset : offset + limit]
     members = []
     for user_id in window:
-        user = store.get_user(user_id)
+        user = loaded.get(user_id)
+        if user is None:
+            user = store.get_roster_user(user_id) if view == "card" else store.get_user(user_id)
         if not user:
             continue
-        core = store.get_core_profile_by_email(user.email)
         if view == "card":
+            core = store.get_core_role_by_email(user.email)
             members.append(_person_card(user, core))
         else:
+            core = store.get_core_profile_by_email(user.email)
             members.append(_merged_person(user, core, agency))
     return members, total
 

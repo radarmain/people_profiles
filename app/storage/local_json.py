@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from app.models.domain import AgencyProfile, CoreProfile, UserProfile
-from app.storage.base import ProfileStore
+from app.storage.base import ROSTER_CORE_KEYS, ROSTER_USER_KEYS, ProfileStore
 
 
 class LocalJsonStore(ProfileStore):
@@ -26,11 +26,21 @@ class LocalJsonStore(ProfileStore):
         return CoreProfile.model_validate_json(path.read_text())
 
     def get_core_profile_by_email(self, email: str) -> CoreProfile | None:
+        data = self._core_json_by_email(email)
+        return CoreProfile.model_validate(data) if data else None
+
+    def get_core_role_by_email(self, email: str) -> CoreProfile | None:
+        data = self._core_json_by_email(email)
+        if not data:
+            return None
+        return CoreProfile.model_validate({key: data[key] for key in ROSTER_CORE_KEYS if key in data})
+
+    def _core_json_by_email(self, email: str) -> dict | None:
         normalized = email.strip().lower()
         for path in self.core_profiles_dir.glob("*.json"):
-            profile = CoreProfile.model_validate_json(path.read_text())
-            if profile.email.lower() == normalized:
-                return profile
+            data = json.loads(path.read_text())
+            if str(data.get("email") or "").lower() == normalized:
+                return data
         return None
 
     def save_core_profile(self, profile: CoreProfile) -> CoreProfile:
@@ -62,7 +72,12 @@ class LocalJsonStore(ProfileStore):
         safe = agency_id.replace("/", "_")
         return self.agencies_dir / f"{safe}.json"
 
-    def _read_user_json(self, user_id: str, seen: set[str] | None = None) -> dict | None:
+    def _read_user_json(
+        self,
+        user_id: str,
+        seen: set[str] | None = None,
+        keep: tuple[str, ...] | None = None,
+    ) -> dict | None:
         if user_id in (seen or set()):
             return None
         path = self._user_path(user_id)
@@ -71,12 +86,20 @@ class LocalJsonStore(ProfileStore):
         data = json.loads(path.read_text())
         alias = data.get("alias_of")
         if alias:
-            return self._read_user_json(str(alias), (seen or set()) | {user_id})
+            return self._read_user_json(str(alias), (seen or set()) | {user_id}, keep)
+        if keep:
+            return {key: data[key] for key in keep if key in data}
         return data
 
     def get_user(self, user_id: str) -> UserProfile | None:
         data = self._read_user_json(user_id)
         if not data:
+            return None
+        return UserProfile.model_validate(data)
+
+    def get_roster_user(self, user_id: str) -> UserProfile | None:
+        data = self._read_user_json(user_id, keep=ROSTER_USER_KEYS)
+        if not data or data.get("alias_of"):
             return None
         return UserProfile.model_validate(data)
 
