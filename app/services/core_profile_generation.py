@@ -8,6 +8,7 @@ import logging
 from app.models.domain import CoreProfile, UserProfile
 from app.services.identity_merge import ensure_user_for_email
 from app.services.job_runner import run_summarize_job
+from app.services.safe_dict import as_dict
 from app.storage.base import ProfileStore
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,17 @@ def create_people_from_core(store: ProfileStore, profiles: list[CoreProfile]) ->
         if was_created:
             created.append(user)
     return created
+
+
+def user_ids_missing_work_profile(users: list[UserProfile]) -> list[str]:
+    """People the admin list would mark as having no work profile."""
+
+    missing: list[str] = []
+    for user in users:
+        work = as_dict(user.work_profile)
+        if not work.get("status") and not work.get("primary_role_label"):
+            missing.append(user.user_id)
+    return missing
 
 
 async def summarize_people(user_ids: list[str]) -> None:

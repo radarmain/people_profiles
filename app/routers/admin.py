@@ -23,6 +23,7 @@ from app.services.core_profile_generation import (
     create_people_from_core,
     missing_core_profiles,
     summarize_people,
+    user_ids_missing_work_profile,
 )
 from app.services.core_profiles import sync_core_profiles
 from app.services.job_runner import run_work_profile_job
@@ -436,11 +437,12 @@ async def admin_agency_detail(
     agency = store.get_agency(agency_id)
     if not agency:
         raise HTTPException(status_code=404, detail="Agency not found")
-    members = []
+    loaded_members = []
     for uid in agency.member_user_ids:
         member = store.get_user(uid)
         if member:
-            members.append(user_admin_row(member))
+            loaded_members.append(member)
+    members = [user_admin_row(member) for member in loaded_members]
     payload = agency_detail_payload(agency)
     return templates.TemplateResponse(
         request,
@@ -459,7 +461,9 @@ async def admin_agency_detail(
             members=members,
             payload_json=json.dumps(payload, indent=2, default=str),
             missing_core_count=len(missing_core_profiles(store, domain=agency.domain)),
+            missing_work_profile_count=len(user_ids_missing_work_profile(loaded_members)),
             generate_notice=request.query_params.get("generate"),
+            regenerate_notice=request.query_params.get("regenerate"),
             generate_error=request.query_params.get("generate_error"),
         ),
     )
@@ -488,5 +492,33 @@ async def admin_generate_agency_people(
     )
     return RedirectResponse(
         url=f"/admin/agencies/{quote(agency.agency_id, safe='')}?generate={len(created)}",
+        status_code=303,
+    )
+
+
+@router.post("/agencies/{agency_id}/regenerate-work-profiles")
+async def admin_regenerate_missing_work_profiles(
+    agency_id: str,
+    background: BackgroundTasks,
+    admin: UserProfile = Depends(require_admin),
+):
+    """Rebuild profiles for members the agency page shows as having no work profile."""
+
+    store = get_store()
+    agency = store.get_agency(agency_id)
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency not found")
+    members = [user for uid in agency.member_user_ids if (user := store.get_user(uid))]
+    missing = user_ids_missing_work_profile(members)
+    if missing:
+        background.add_task(summarize_people, missing)
+    logger.info(
+        "%s queued work-profile rebuilds for %s members of %s",
+        admin.email,
+        len(missing),
+        agency.domain,
+    )
+    return RedirectResponse(
+        url=f"/admin/agencies/{quote(agency.agency_id, safe='')}?regenerate={len(missing)}",
         status_code=303,
     )
