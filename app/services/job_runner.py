@@ -87,6 +87,20 @@ async def run_work_profile_job(
         raise
 
 
+async def run_agency_profile_job(
+    agency_id: str, store: ProfileStore | None = None, settings: Settings | None = None
+) -> None:
+    """Refresh agency rollups and knowledge base, then write the agency brief."""
+
+    settings = settings or get_settings()
+    store = store or get_store()
+    agency = store.get_agency(agency_id)
+    if not agency:
+        raise ValueError(f"Agency not found: {agency_id}")
+    agency = await enrich_agency_for_summary(store, settings, agency)
+    SummaryService(settings).persist_agency_summary(store, agency)
+
+
 async def run_summarize_job(user_id: str, store: ProfileStore | None = None, settings: Settings | None = None) -> None:
     settings = settings or get_settings()
     store = store or get_store()

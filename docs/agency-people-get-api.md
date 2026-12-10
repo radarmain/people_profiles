@@ -1,6 +1,6 @@
 # Agency and people GET API
 
-Read-only additions on the existing machine API at `/api/v1`. This note is the record of that change. It is not a replacement for the rest of the docs.
+Machine API at `/api/v1` for reading agencies and people, and for creating either one when it is missing. This note is the record of that change. It is not a replacement for the rest of the docs.
 
 ## What changed
 
@@ -8,7 +8,7 @@ Clients that already have an external API key can read every stored agency and e
 
 OAuth token blocks on generated people are still replaced with `{"present": true}` before the response is sent. Everything else on the stored record is returned, including enrichment blobs, work profiles, network associations, knowledge-base chunks, LLM summaries, and HiBob `raw` on core profiles.
 
-No write routes were added. `GET /api/me` (browser session) and the older `GET /api/v1/users` routes are unchanged.
+`POST /api/v1/people` and `POST /api/v1/agencies` find an existing record or create one, then run the same profile jobs the app uses after a person is added. `GET /api/me` (browser session) and the older `GET /api/v1/users` routes are unchanged.
 
 ## Authentication
 
@@ -34,7 +34,7 @@ The list covers generated profiles (signed-in members and provisional profiles).
 | GET | `/api/v1/people` | `q`, `agency_id` | `{ "people": [ merged… ], "count": N }` |
 | GET | `/api/v1/people/{user_id}` | | `{ "person": merged }` |
 | GET | `/api/v1/people/lookup` | `email` and/or `name` | `{ "people": [ merged… ], "count": N }` |
-| POST | `/api/v1/people` | JSON body `{ "email": "person@agency.com" }` | `{ "created": bool, "job": {…}, "person": merged }` |
+| POST | `/api/v1/people` | JSON `{ "email", "display_name"? }` | `{ "created": bool, "job": {…}, "person": merged }` |
 
 `q` on the list is a case-insensitive substring of email, display name, email domain, or user id. `agency_id` keeps only people whose `agency_id` equals that value (an email domain such as `acme.com`).
 
@@ -45,7 +45,7 @@ Lookup is for when the caller does not have a `user_id`:
 - Pass both to require the email and the name together.
 - No `email` and no `name` returns `400`. Zero matches returns `404` with `Person not found`.
 
-`POST /api/v1/people` is how another system asks this app to learn a person. Send `{ "email": "person@agency.com" }`. If that email already has a profile, the call reuses it. If not, it creates a provisional profile. Either way it then runs enrichment in the request: HiBob, HubSpot, the knowledge base, and LinkedIn, plus Google, Slack, and calendar when that profile has already connected them. The response is the merged person, including `hubspot` when HubSpot has a contact. The call can take a while because it waits for those sources.
+`POST /api/v1/people` finds the person by email or creates a provisional profile, then runs the full profile job in the request: source refresh (HiBob, HubSpot, knowledge base, LinkedIn, and Google, Slack, and calendar when already connected), work profile, role brief, and the linked agency’s knowledge base and brief. `display_name` is optional. The response is the merged person. The call waits for those steps, so it can take a couple of minutes. A second call with the same email reuses the profile and runs the job again.
 
 `GET /api/v1/users` and `GET /api/v1/users/{user_id}` still return the generated profile only, under `users` / `user`. Prefer `/people` for the merged document.
 
@@ -57,10 +57,13 @@ An **agency** is `AgencyProfile`, keyed by email domain.
 |--------|------|-------|------|
 | GET | `/api/v1/agencies` | `q` | `{ "agencies": [ … ], "count": N }` |
 | GET | `/api/v1/agencies/{agency_id}` | `include_members` (default `true`) | `{ "agency": { … }, "members": [ … ], "member_count_resolved": N }` |
+| POST | `/api/v1/agencies` | JSON `{ "domain", "display_name"? }` | `{ "created": bool, "job": {…}, "agency": { … } }` |
 
 `q` matches agency id, domain, or display name.
 
 With `include_members=true`, `members` is the merged person document for each id in `member_user_ids` that still exists. Ids with no stored person are omitted, so `member_count_resolved` can be lower than `agency.member_count`. Pass `include_members=false` to return only the agency record.
+
+`POST /api/v1/agencies` finds the agency by email domain or creates it, then refreshes membership rollups, retrieves the agency knowledge base, and writes the agency brief. Send `{ "domain": "acme.com" }`. An email address is accepted and only its domain is used. `display_name` is optional. This call does not create people. A second call reuses the agency and rebuilds the brief. Invalid domains return `400`.
 
 ## Core profiles (HiBob directory)
 
@@ -93,8 +96,13 @@ curl -H "Authorization: Bearer $EXTERNAL_API_KEY" \
 
 curl -H "X-API-Key: $EXTERNAL_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"email":"ada@acme.com"}' \
+  -d '{"email":"ada@acme.com","display_name":"Ada Lovelace"}' \
   http://127.0.0.1:8080/api/v1/people
+
+curl -H "X-API-Key: $EXTERNAL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"domain":"acme.com","display_name":"Acme"}' \
+  http://127.0.0.1:8080/api/v1/agencies
 
 curl -H "X-API-Key: $EXTERNAL_API_KEY" \
   "http://127.0.0.1:8080/api/v1/people/lookup?email=ada@acme.com"

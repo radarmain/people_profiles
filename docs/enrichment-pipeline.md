@@ -29,6 +29,8 @@ Each step writes JSON blobs onto `UserProfile` (and agency for membership).
 
 User summary is generated **before** agency summary so member excerpts can include the latest user summary text.
 
+`POST /api/v1/people` runs this same summarize job after finding or creating the person. `POST /api/v1/agencies` runs only the agency half (rollups, agency knowledge base, agency brief) after finding or creating the agency.
+
 ## Status fields
 
 Integrations use consistent status patterns:

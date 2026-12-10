@@ -1,7 +1,10 @@
+import re
 from collections import Counter
 
 from app.models.domain import AgencyProfile, UserProfile
 from app.storage.base import ProfileStore
+
+_DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$")
 
 
 def domain_from_email(email: str) -> str:
@@ -11,6 +14,46 @@ def domain_from_email(email: str) -> str:
 def agency_display_name(domain: str) -> str:
     label = domain.split(".", 1)[0]
     return label.replace("-", " ").title()
+
+
+def normalize_agency_domain(value: str) -> str:
+    """Accept an email domain, or an email address whose domain is used."""
+
+    text = value.strip().lower()
+    if "://" in text or "/" in text or " " in text:
+        raise ValueError("A valid email domain is required")
+    if "@" in text:
+        text = domain_from_email(text)
+    if not _DOMAIN_RE.fullmatch(text):
+        raise ValueError("A valid email domain is required")
+    return text
+
+
+def ensure_agency(
+    store: ProfileStore,
+    domain: str,
+    *,
+    display_name: str | None = None,
+) -> tuple[AgencyProfile, bool]:
+    """Return the agency for this domain, creating the record when none exists."""
+
+    normalized = normalize_agency_domain(domain)
+    agency = store.get_agency(normalized)
+    created = agency is None
+    if not agency:
+        agency = AgencyProfile(
+            agency_id=normalized,
+            domain=normalized,
+            display_name=agency_display_name(normalized),
+        )
+    name = (display_name or "").strip()
+    if name:
+        agency.display_name = name
+    agency.inferred = infer_agency_signals(store, agency)
+    agency.member_count = len(agency.member_user_ids)
+    agency.touch()
+    store.save_agency(agency)
+    return store.get_agency(normalized) or agency, created
 
 
 def ensure_user_agency(store: ProfileStore, user: UserProfile) -> AgencyProfile:

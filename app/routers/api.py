@@ -5,8 +5,9 @@ from pydantic import BaseModel, Field
 
 from app.dependencies import require_api_key, require_user
 from app.models.domain import AgencyProfile, CoreProfile, UserProfile
+from app.services.agency import ensure_agency
 from app.services.identity_merge import ensure_user_for_email
-from app.services.job_runner import run_enrich_job
+from app.services.job_runner import run_agency_profile_job, run_summarize_job
 from app.services.redact import redact_user_payload
 from app.storage.factory import get_store
 
@@ -175,27 +176,58 @@ def list_people(
 
 
 class PrimePersonRequest(BaseModel):
-    email: str = Field(description="Work email to find or create, then enrich from connected systems")
+    email: str = Field(description="Work email to find or create, then build the person and agency profiles")
+    display_name: str | None = Field(default=None, description="Name to store when the caller already knows it")
 
 
 @external_router.post("/people")
 async def prime_person(body: PrimePersonRequest):
-    """Find or create a person by email and refresh every connected source."""
+    """Find or create a person by email, then run the full profile job."""
 
     try:
-        user, created = ensure_user_for_email(get_store(), body.email)
+        user, created = ensure_user_for_email(
+            get_store(),
+            body.email,
+            display_name=body.display_name,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    await run_enrich_job(user.user_id)
+    await run_summarize_job(user.user_id)
     refreshed = get_store().get_user(user.user_id) or user
     return {
         "created": created,
         "job": {
-            "type": "enrich",
+            "type": "summarize",
             "mode": "inline",
             "state": (refreshed.processing_status or {}).get("state"),
         },
         "person": _merged_for_user(refreshed),
+    }
+
+
+class PrimeAgencyRequest(BaseModel):
+    domain: str = Field(description="Email domain such as acme.com. An email address is accepted and its domain is used.")
+    display_name: str | None = Field(default=None, description="Agency name to store when the caller already knows it")
+
+
+@external_router.post("/agencies")
+async def prime_agency(body: PrimeAgencyRequest):
+    """Find or create an agency by domain, then build its profile and brief."""
+
+    try:
+        agency, created = ensure_agency(
+            get_store(),
+            body.domain,
+            display_name=body.display_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await run_agency_profile_job(agency.agency_id)
+    refreshed = get_store().get_agency(agency.agency_id) or agency
+    return {
+        "created": created,
+        "job": {"type": "agency_profile", "mode": "inline", "state": "completed"},
+        "agency": _dump_agency(refreshed),
     }
 
 

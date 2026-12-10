@@ -309,7 +309,21 @@ def apply_google_login(
     return user
 
 
-def ensure_user_for_email(store: ProfileStore, email: str) -> tuple[UserProfile, bool]:
+def _apply_display_name(store: ProfileStore, user: UserProfile, display_name: str | None) -> UserProfile:
+    name = (display_name or "").strip()
+    if not name or user.display_name == name:
+        return user
+    user.display_name = name
+    store.save_user(user)
+    return store.get_user(user.user_id) or user
+
+
+def ensure_user_for_email(
+    store: ProfileStore,
+    email: str,
+    *,
+    display_name: str | None = None,
+) -> tuple[UserProfile, bool]:
     """Return the profile for this email, creating a provisional record when none exists."""
 
     normalized = email.strip().lower()
@@ -317,18 +331,20 @@ def ensure_user_for_email(store: ProfileStore, email: str) -> tuple[UserProfile,
         raise ValueError("A valid email is required")
     matches = store.list_users_by_email(normalized)
     if len(matches) > 1:
-        return merge_users(store, matches), False
+        user = merge_users(store, matches)
+        return _apply_display_name(store, user, display_name), False
     if len(matches) == 1:
-        return matches[0], False
+        return _apply_display_name(store, matches[0], display_name), False
 
     user_id = provisional_user_id_for_email(normalized)
     existing = store.get_user(user_id)
     if existing:
-        return existing, False
+        return _apply_display_name(store, existing, display_name), False
     user = UserProfile(
         user_id=user_id,
         email=normalized,
         email_domain=domain_from_email(normalized),
+        display_name=(display_name or "").strip() or None,
         account_kind="provisional",
         google={
             "discovered_via": "api",
