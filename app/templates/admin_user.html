@@ -13,6 +13,8 @@
 <p class="notice error">{{ job_error }}</p>
 {% elif job_notice == 'work_profile' %}
 <p class="notice ok">Work profile generated. Sparse signals may yield low confidence — that is expected for provisionals.</p>
+{% elif job_notice == 'generated' %}
+<p class="notice ok">Generated profile created from the HiBob record and linked to this agency.</p>
 {% elif job_notice == 'display_name' %}
 <p class="notice ok">Display name saved. LinkedIn match cleared — run <strong>Generate work profile</strong> to re-search.</p>
 {% endif %}

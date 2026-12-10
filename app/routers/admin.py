@@ -4,7 +4,7 @@ import json
 import logging
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
@@ -18,6 +18,11 @@ from app.services.admin_overview import (
     org_stats,
     user_admin_row,
     user_detail_payload,
+)
+from app.services.core_profile_generation import (
+    create_people_from_core,
+    missing_core_profiles,
+    summarize_people,
 )
 from app.services.core_profiles import sync_core_profiles
 from app.services.job_runner import run_work_profile_job
@@ -131,8 +136,11 @@ async def admin_core_profiles(request: Request, user: UserProfile = Depends(requ
             admin_user=user,
             query=query,
             core_profiles=get_store().list_core_profiles(query),
+            generated_emails={user.email.strip().lower() for user in get_store().list_users() if user.email},
             core_sync_notice=request.query_params.get("core_sync"),
             core_sync_error=request.query_params.get("core_sync_error"),
+            generate_notice=request.query_params.get("generate"),
+            generate_error=request.query_params.get("generate_error"),
         ),
     )
 
@@ -232,6 +240,56 @@ async def admin_export_core_profiles(
     )
 
 
+@router.post("/core-profiles/generate")
+async def admin_generate_missing_profiles(
+    background: BackgroundTasks,
+    admin: UserProfile = Depends(require_admin),
+):
+    """Create generated people for every core profile that does not have one."""
+
+    store = get_store()
+    created = create_people_from_core(store, missing_core_profiles(store))
+    if created:
+        background.add_task(summarize_people, [user.user_id for user in created])
+    logger.info("%s queued generated profiles for %s core records", admin.email, len(created))
+    return RedirectResponse(url=f"/admin/core-profiles?generate={len(created)}", status_code=303)
+
+
+@router.post("/core-profiles/{core_id}/generate")
+async def admin_generate_one_profile(
+    core_id: str,
+    admin: UserProfile = Depends(require_admin),
+):
+    """Create one generated person from a core profile and build it before redirecting."""
+
+    store = get_store()
+    profile = store.get_core_profile(core_id)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Core profile not found")
+    existing = store.get_user_by_email(profile.email)
+    if existing:
+        return RedirectResponse(
+            url=f"/admin/users/{quote(existing.user_id, safe='')}",
+            status_code=303,
+        )
+    try:
+        created = create_people_from_core(store, [profile])
+        user = created[0] if created else store.get_user_by_email(profile.email)
+        if not user:
+            raise RuntimeError("Profile was not created")
+        await summarize_people([user.user_id])
+        return RedirectResponse(
+            url=f"/admin/users/{quote(user.user_id, safe='')}?job=generated",
+            status_code=303,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Generate profile failed for %s (requested by %s)", core_id, admin.email)
+        return RedirectResponse(
+            url=f"/admin/core-profiles/{quote(core_id, safe='')}?generate_error={quote(str(exc)[:500])}",
+            status_code=303,
+        )
+
+
 @router.get("/core-profiles/{core_id}", response_class=HTMLResponse)
 async def admin_core_profile_detail(
     core_id: str,
@@ -258,6 +316,7 @@ async def admin_core_profile_detail(
             profile=profile,
             generated_user=generated,
             raw_json=json.dumps(profile.raw, indent=2, default=str),
+            generate_error=request.query_params.get("generate_error"),
         ),
     )
 
@@ -399,5 +458,35 @@ async def admin_agency_detail(
             agency_row=agency_admin_row(agency),
             members=members,
             payload_json=json.dumps(payload, indent=2, default=str),
+            missing_core_count=len(missing_core_profiles(store, domain=agency.domain)),
+            generate_notice=request.query_params.get("generate"),
+            generate_error=request.query_params.get("generate_error"),
         ),
+    )
+
+
+@router.post("/agencies/{agency_id}/generate-people")
+async def admin_generate_agency_people(
+    agency_id: str,
+    background: BackgroundTasks,
+    admin: UserProfile = Depends(require_admin),
+):
+    """Create generated people for HiBob records on this agency's domain."""
+
+    store = get_store()
+    agency = store.get_agency(agency_id)
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency not found")
+    created = create_people_from_core(store, missing_core_profiles(store, domain=agency.domain))
+    if created:
+        background.add_task(summarize_people, [user.user_id for user in created])
+    logger.info(
+        "%s queued %s generated profiles for %s",
+        admin.email,
+        len(created),
+        agency.domain,
+    )
+    return RedirectResponse(
+        url=f"/admin/agencies/{quote(agency.agency_id, safe='')}?generate={len(created)}",
+        status_code=303,
     )

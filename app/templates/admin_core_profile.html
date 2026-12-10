@@ -2,8 +2,16 @@
 {% block title %}{{ profile.display_name or profile.email }} — Core profile{% endblock %}
 {% block content %}
 {% include "partials/breadcrumbs.html" %}
-<div class="page-heading"><div><p class="eyebrow">Core profile</p><h1>{{ profile.display_name or profile.email }}</h1><p class="muted">{{ profile.email }} · Last synced {{ profile.synced_at }}</p></div>{% if generated_user %}<a class="btn" href="/admin/users/{{ generated_user.user_id }}">View generated profile</a>{% endif %}</div>
+<div class="page-heading"><div><p class="eyebrow">Core profile</p><h1>{{ profile.display_name or profile.email }}</h1><p class="muted">{{ profile.email }} · Last synced {{ profile.synced_at }}</p></div><div class="actions">{% if generated_user %}<a class="btn" href="/admin/users/{{ generated_user.user_id }}">View generated profile</a>{% else %}<form method="post" action="/admin/core-profiles/{{ profile.core_id }}/generate" id="generate-one"><button class="btn primary" type="submit" id="generate-one-btn">Generate profile</button></form>{% endif %}</div></div>
 <div class="admin-tabs">{% include "partials/admin_tabs.html" %}</div>
+{% if generate_error %}<div class="notice error">{{ generate_error }}</div>{% endif %}
+{% if not generated_user %}<p class="muted small">Creates the person, links them to {{ profile.email_domain or 'their agency' }}, and builds the profile. This waits until the job finishes.</p>
+<script>
+  document.getElementById("generate-one")?.addEventListener("submit", () => {
+    const btn = document.getElementById("generate-one-btn");
+    if (btn) { btn.disabled = true; btn.textContent = "Generating profile…"; }
+  });
+</script>{% endif %}
 <div class="detail-grid">
   <section class="workspace-panel"><div class="panel-heading"><h2>HiBob source</h2><span class="status-badge success">Synced</span></div><dl class="detail-list">
     <div><dt>Title</dt><dd>{{ profile.title or '—' }}</dd></div><div><dt>Department</dt><dd>{{ profile.department or '—' }}</dd></div><div><dt>Site</dt><dd>{{ profile.site or '—' }}</dd></div><div><dt>Manager</dt><dd>{{ profile.manager_name or '—' }}</dd></div><div><dt>Start date</dt><dd>{{ profile.start_date or '—' }}</dd></div>

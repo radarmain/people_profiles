@@ -231,6 +231,11 @@ a:not(.btn):not(.brand):focus-visible {
   background: var(--surface-elevated);
 }
 
+button.btn-link {
+  font: inherit;
+  cursor: pointer;
+}
+
 .btn-link {
   display: inline-block;
   padding: 0.35rem 0.65rem;

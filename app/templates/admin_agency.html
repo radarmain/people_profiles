@@ -5,6 +5,16 @@
 <h1>{{ agency.display_name or agency.domain }}</h1>
 <div class="admin-tabs">{% include "partials/admin_tabs.html" %}</div>
 <p class="muted"><code>{{ agency.domain }}</code> · {{ agency.member_count }} member(s)</p>
+{% if generate_notice %}<div class="notice ok">Started profile jobs for {{ generate_notice }} people. They are members now. Briefs fill in as each job finishes.</div>{% endif %}
+{% if generate_error %}<div class="notice error">{{ generate_error }}</div>{% endif %}
+{% if missing_core_count %}
+<div class="actions">
+  <form method="post" action="/admin/agencies/{{ agency.agency_id }}/generate-people">
+    <button class="btn primary" type="submit">Generate {{ missing_core_count }} HiBob profile{{ 's' if missing_core_count != 1 else '' }}</button>
+  </form>
+</div>
+<p class="muted small">Creates a generated person for each HiBob record on this domain that does not have one yet, then builds those profiles in the background.</p>
+{% endif %}
 
 {% if agency.llm_summary %}
 <section class="card">

@@ -31,6 +31,8 @@ User summary is generated **before** agency summary so member excerpts can inclu
 
 `POST /api/v1/people` runs this same summarize job after finding or creating the person. `POST /api/v1/agencies` runs only the agency half (rollups, agency knowledge base, agency brief) after finding or creating the agency.
 
+Admin can create generated people from HiBob core profiles. One core profile runs the summarize job in the request. An agency, or **Generate missing profiles** on Core profiles, creates every missing person immediately and runs the summarize jobs in the background.
+
 ## Status fields
 
 Integrations use consistent status patterns:
