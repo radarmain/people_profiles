@@ -31,9 +31,9 @@ The list covers generated profiles (signed-in members and provisional profiles).
 
 | Method | Path | Query | Body |
 |--------|------|-------|------|
-| GET | `/api/v1/people` | `q`, `agency_id` | `{ "people": [ merged… ], "count": N }` |
-| GET | `/api/v1/people/{user_id}` | | `{ "person": merged }` |
-| GET | `/api/v1/people/lookup` | `email` and/or `name` | `{ "people": [ merged… ], "count": N }` |
+| GET | `/api/v1/people` | `q`, `agency_id`, `view` | `{ "people": [ … ], "count": N, "view" }` |
+| GET | `/api/v1/people/{user_id}` | `view` | `{ "person": …, "view" }` |
+| GET | `/api/v1/people/lookup` | `email` and/or `name`, `view` | `{ "people": [ … ], "count": N, "view" }` |
 | POST | `/api/v1/people` | JSON `{ "email", "display_name"? }` | `{ "created": bool, "job": {…}, "person": merged }` |
 
 `q` on the list is a case-insensitive substring of email, display name, email domain, or user id. `agency_id` keeps only people whose `agency_id` equals that value (an email domain such as `acme.com`).
@@ -47,7 +47,9 @@ Lookup is for when the caller does not have a `user_id`:
 
 `POST /api/v1/people` finds the person by email or creates a provisional profile, then runs the full profile job in the request: source refresh (HiBob, HubSpot, knowledge base, LinkedIn, and Google, Slack, and calendar when already connected), work profile, role brief, and the linked agency’s knowledge base and brief. `display_name` is optional. The response is the merged person. The call waits for those steps, so it can take a couple of minutes. A second call with the same email reuses the profile and runs the job again.
 
-`GET /api/v1/users` and `GET /api/v1/users/{user_id}` still return the generated profile only, under `users` / `user`. Prefer `/people` for the merged document.
+`view=card` on the people list, one person, and lookup returns a roster card instead of the merged document. The card has only `user_id`, `email`, `display_name`, `picture_url`, `title`, `department`, and `site`. Title, department, and site come from the HiBob core profile when that email has one, and otherwise from the generated profile’s HiBob record. `view=full` is the default and is unchanged. Any other value returns `400`.
+
+`GET /api/v1/users` and `GET /api/v1/users/{user_id}` still return the generated profile only, under `users` / `user`, unless `view=card` is set. That card uses the same seven fields. Prefer `/people` for the merged document.
 
 ## Agencies
 
@@ -55,13 +57,17 @@ An **agency** is `AgencyProfile`, keyed by email domain.
 
 | Method | Path | Query | Body |
 |--------|------|-------|------|
-| GET | `/api/v1/agencies` | `q` | `{ "agencies": [ … ], "count": N }` |
-| GET | `/api/v1/agencies/{agency_id}` | `include_members` (default `true`) | `{ "agency": { … }, "members": [ … ], "member_count_resolved": N }` |
+| GET | `/api/v1/agencies` | `q`, `view` | `{ "agencies": [ … ], "count": N, "view" }` |
+| GET | `/api/v1/agencies/{agency_id}` | `include_members` (default `true`), `members_limit`, `members_offset`, `members_q`, `members_view` | `{ "agency": { … }, "members": [ … ], "member_count_resolved": N, "member_total": N, "members_offset": N, "members_view" }` |
 | POST | `/api/v1/agencies` | JSON `{ "domain", "display_name"? }` | `{ "created": bool, "job": {…}, "agency": { … } }` |
 
 `q` matches agency id, domain, or display name.
 
 With `include_members=true`, `members` is the merged person document for each id in `member_user_ids` that still exists. Ids with no stored person are omitted, so `member_count_resolved` can be lower than `agency.member_count`. Pass `include_members=false` to return only the agency record.
+
+`members_limit` (1–100) and `members_offset` return one slice instead of every member. `members_q` keeps people whose email or display name contains that text, then applies the slice. `member_total` is the count before the slice. `member_count_resolved` is how many members are in this response. Omit all three to return every member, as before.
+
+`members_view=card` returns each member as the same seven-field roster card used by `view=card` on people. The agency object in that response stays the full record. `view=card` on the agency list returns only `agency_id`, `domain`, `display_name`, and `member_count` for each agency, with no summary, knowledge base, or member ids. `view=full` and `members_view=full` are the defaults. Any other value returns `400`.
 
 `POST /api/v1/agencies` finds the agency by email domain or creates it, then refreshes membership rollups, retrieves the agency knowledge base, and writes the agency brief. Send `{ "domain": "acme.com" }`. An email address is accepted and only its domain is used. `display_name` is optional. This call does not create people. A second call reuses the agency and rebuilds the brief. Invalid domains return `400`.
 
@@ -105,6 +111,15 @@ curl -H "X-API-Key: $EXTERNAL_API_KEY" \
 
 curl -H "X-API-Key: $EXTERNAL_API_KEY" \
   "http://127.0.0.1:8080/api/v1/agencies/acme.com?include_members=false"
+
+curl -H "X-API-Key: $EXTERNAL_API_KEY" \
+  "http://127.0.0.1:8080/api/v1/agencies?view=card"
+
+curl -H "X-API-Key: $EXTERNAL_API_KEY" \
+  "http://127.0.0.1:8080/api/v1/agencies/acme.com?members_view=card"
+
+curl -H "X-API-Key: $EXTERNAL_API_KEY" \
+  "http://127.0.0.1:8080/api/v1/people?agency_id=acme.com&view=card"
 
 curl -H "Authorization: Bearer $EXTERNAL_API_KEY" \
   http://127.0.0.1:8080/api/v1/people/USER_ID
