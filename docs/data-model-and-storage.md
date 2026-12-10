@@ -15,6 +15,7 @@
 | `knowledge_base` | Bedrock Retrieve results |
 | `linkedin` | Lookup status, URL, confidence, summary |
 | `hubspot` | CRM contact and associated company looked up by email |
+| `metadata` | Caller-supplied JSON. Enrichment does not read or write this field. |
 | `network_associations` | Bidirectional meeting edges + closeness scores |
 | `agency_id` | Same as email domain |
 | `work_profile` | Structured role/function JSON for workflow routing |
@@ -33,6 +34,7 @@
 | `inferred` | Rollups: top departments, titles, Slack workspaces |
 | `knowledge_base` | Domain-focused Retrieve results |
 | `llm_summary` | Generated agency markdown |
+| `metadata` | Caller-supplied JSON. Enrichment does not read or write this field. |
 
 ## Agency membership
 

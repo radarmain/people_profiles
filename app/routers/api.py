@@ -8,6 +8,8 @@ from app.models.domain import AgencyProfile, CoreProfile, UserProfile
 from app.services.agency import ensure_agency
 from app.services.identity_merge import ensure_user_for_email
 from app.services.job_runner import run_agency_profile_job, run_summarize_job
+from app.services.metadata import merge_metadata
+from app.services.safe_dict import as_dict
 from app.services.redact import redact_user_payload
 from app.storage.factory import get_store
 
@@ -109,6 +111,7 @@ def _merged_person(
             "knowledge_base": {},
             "linkedin": {},
             "hubspot": {},
+            "metadata": {},
             "work_profile": {},
             "network_associations": {},
             "slack_connected": False,
@@ -284,6 +287,22 @@ def lookup_person(
     return {"people": people, "count": len(people)}
 
 
+def _user_by_ref(user_ref: str) -> UserProfile:
+    store = get_store()
+    ref = user_ref.strip()
+    if "@" in ref:
+        user = store.get_user_by_email(ref.lower())
+    else:
+        user = store.get_user(ref)
+    if not user:
+        raise HTTPException(status_code=404, detail="Person not found")
+    return user
+
+
+def _metadata_response(owner: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    return {**owner, "metadata": metadata}
+
+
 @external_router.get("/people/{user_id}")
 def get_person(user_id: str):
     """Return one generated person, with core profile and agency merged in."""
@@ -291,6 +310,36 @@ def get_person(user_id: str):
     if not user:
         raise HTTPException(status_code=404, detail="Person not found")
     return {"person": _merged_for_user(user)}
+
+
+@external_router.get("/people/{user_ref}/metadata")
+def get_person_metadata(user_ref: str):
+    """Return caller-supplied metadata for a person. user_ref is a user id or email."""
+    user = _user_by_ref(user_ref)
+    return _metadata_response(
+        {"user_id": user.user_id, "email": user.email},
+        as_dict(user.metadata),
+    )
+
+
+@external_router.put("/people/{user_ref}/metadata")
+def put_person_metadata(
+    user_ref: str,
+    body: dict[str, Any],
+    replace: bool = Query(default=False, description="Replace the stored object instead of merging keys"),
+):
+    """Merge JSON into a person's metadata. A null value removes that key."""
+    user = _user_by_ref(user_ref)
+    try:
+        user.metadata = merge_metadata(as_dict(user.metadata), body, replace=replace)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    user.touch()
+    get_store().save_user(user)
+    return _metadata_response(
+        {"user_id": user.user_id, "email": user.email},
+        as_dict(user.metadata),
+    )
 
 
 @external_router.get("/agencies")
@@ -329,6 +378,35 @@ def get_agency(
         payload["members"] = members
         payload["member_count_resolved"] = len(members)
     return payload
+
+
+@external_router.get("/agencies/{agency_id}/metadata")
+def get_agency_metadata(agency_id: str):
+    """Return caller-supplied metadata for an agency."""
+    agency = get_store().get_agency(agency_id.strip().lower())
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency not found")
+    return _metadata_response({"agency_id": agency.agency_id}, as_dict(agency.metadata))
+
+
+@external_router.put("/agencies/{agency_id}/metadata")
+def put_agency_metadata(
+    agency_id: str,
+    body: dict[str, Any],
+    replace: bool = Query(default=False, description="Replace the stored object instead of merging keys"),
+):
+    """Merge JSON into an agency's metadata. A null value removes that key."""
+    store = get_store()
+    agency = store.get_agency(agency_id.strip().lower())
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency not found")
+    try:
+        agency.metadata = merge_metadata(as_dict(agency.metadata), body, replace=replace)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    agency.touch()
+    store.save_agency(agency)
+    return _metadata_response({"agency_id": agency.agency_id}, as_dict(agency.metadata))
 
 
 @external_router.get("/core-profiles")

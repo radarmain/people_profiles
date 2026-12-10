@@ -184,6 +184,7 @@ def _rewrite_user_refs(user: UserProfile, old_id: str, new_id: str) -> bool:
         "knowledge_base",
         "linkedin",
         "hubspot",
+        "metadata",
         "work_profile",
         "network_associations",
         "processing_status",
@@ -229,6 +230,7 @@ def fold_user_into(store: ProfileStore, survivor: UserProfile, other: UserProfil
     survivor.knowledge_base = _prefer_blob(as_dict(survivor.knowledge_base), as_dict(other.knowledge_base))
     survivor.linkedin = _prefer_blob(as_dict(survivor.linkedin), as_dict(other.linkedin))
     survivor.hubspot = _prefer_blob(as_dict(survivor.hubspot), as_dict(other.hubspot))
+    survivor.metadata = {**as_dict(other.metadata), **as_dict(survivor.metadata)}
     if _confidence(other) > _confidence(survivor):
         survivor.work_profile = as_dict(other.work_profile)
         survivor.work_profile_generated_at = other.work_profile_generated_at

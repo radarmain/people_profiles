@@ -40,6 +40,7 @@ _USER_BLOB_FIELDS = (
     "knowledge_base",
     "linkedin",
     "hubspot",
+    "metadata",
     "work_profile",
     "network_associations",
     "processing_status",
@@ -64,6 +65,7 @@ class UserProfile(BaseModel):
     knowledge_base: dict[str, Any] = Field(default_factory=dict)
     linkedin: dict[str, Any] = Field(default_factory=dict)
     hubspot: dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
     work_profile: dict[str, Any] = Field(default_factory=dict)
     network_associations: dict[str, Any] = Field(default_factory=dict)
 
@@ -110,6 +112,7 @@ class AgencyProfile(BaseModel):
 
     inferred: dict[str, Any] = Field(default_factory=dict)
     knowledge_base: dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
     llm_summary: str | None = None
     llm_summary_generated_at: datetime | None = None
 
@@ -123,7 +126,7 @@ class AgencyProfile(BaseModel):
     @classmethod
     def _coerce_null_blobs(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            for key in ("inferred", "knowledge_base"):
+            for key in ("inferred", "knowledge_base", "metadata"):
                 if data.get(key) is None:
                     data[key] = {}
         return data

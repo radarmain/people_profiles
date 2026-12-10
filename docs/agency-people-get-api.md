@@ -65,6 +65,21 @@ With `include_members=true`, `members` is the merged person document for each id
 
 `POST /api/v1/agencies` finds the agency by email domain or creates it, then refreshes membership rollups, retrieves the agency knowledge base, and writes the agency brief. Send `{ "domain": "acme.com" }`. An email address is accepted and only its domain is used. `display_name` is optional. This call does not create people. A second call reuses the agency and rebuilds the brief. Invalid domains return `400`.
 
+## Metadata
+
+People and agencies each store a `metadata` object for information this app does not collect itself. The same object is included on the person and agency read responses. Writes do not refresh profiles or call HubSpot, HiBob, or the knowledge base.
+
+| Method | Path | Body |
+|--------|------|------|
+| GET | `/api/v1/people/{user_ref}/metadata` | `{ "user_id", "email", "metadata" }` |
+| PUT | `/api/v1/people/{user_ref}/metadata` | JSON object. Response is the stored object. |
+| GET | `/api/v1/agencies/{agency_id}/metadata` | `{ "agency_id", "metadata" }` |
+| PUT | `/api/v1/agencies/{agency_id}/metadata` | JSON object. Response is the stored object. |
+
+`user_ref` is a user id or an email address (URL-encode `@` as `%40`). `agency_id` is the email domain.
+
+PUT merges top-level keys into the stored object. Send `null` for a key to remove it. Add `?replace=true` to replace the whole object and drop every key that is absent from the body. The body must be a JSON object, and the stored object must stay under 200KB. A missing person or agency returns `404`. The record must already exist; use the create endpoints first.
+
 ## Core profiles (HiBob directory)
 
 These are source records, not generated people. The list route already existed; `agency_id` and the single-record route are new.
@@ -103,6 +118,14 @@ curl -H "X-API-Key: $EXTERNAL_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"domain":"acme.com","display_name":"Acme"}' \
   http://127.0.0.1:8080/api/v1/agencies
+
+curl -H "X-API-Key: $EXTERNAL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"client_code":"ACME-1","notes":"VIP"}' \
+  "http://127.0.0.1:8080/api/v1/people/ada%40acme.com/metadata"
+
+curl -H "X-API-Key: $EXTERNAL_API_KEY" \
+  "http://127.0.0.1:8080/api/v1/agencies/acme.com/metadata"
 
 curl -H "X-API-Key: $EXTERNAL_API_KEY" \
   "http://127.0.0.1:8080/api/v1/people/lookup?email=ada@acme.com"
