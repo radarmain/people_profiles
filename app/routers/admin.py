@@ -21,6 +21,7 @@ from app.services.admin_overview import (
 )
 from app.services.core_profile_generation import (
     create_people_from_core,
+    generate_work_profiles,
     missing_core_profiles,
     summarize_people,
     user_ids_missing_work_profile,
@@ -150,6 +151,7 @@ async def admin_core_profiles(request: Request, user: UserProfile = Depends(requ
 async def admin_generated_profiles(request: Request, user: UserProfile = Depends(require_admin)):
     query = request.query_params.get("q", "")
     users = get_store().list_users()
+    missing_work_profile_count = len(user_ids_missing_work_profile(users))
     needle = query.strip().lower()
     if needle:
         users = [
@@ -169,7 +171,26 @@ async def admin_generated_profiles(request: Request, user: UserProfile = Depends
             admin_user=user,
             query=query,
             user_rows=[user_admin_row(item) for item in users],
+            missing_work_profile_count=missing_work_profile_count,
+            work_profile_notice=request.query_params.get("work_profiles"),
         ),
+    )
+
+
+@router.post("/generated-profiles/generate-work-profiles")
+async def admin_generate_all_work_profiles(
+    background: BackgroundTasks,
+    admin: UserProfile = Depends(require_admin),
+):
+    """Queue a work-profile job for every person who does not have one yet."""
+
+    missing = user_ids_missing_work_profile(get_store().list_users())
+    if missing:
+        background.add_task(generate_work_profiles, missing)
+    logger.info("%s queued work profiles for %s people", admin.email, len(missing))
+    return RedirectResponse(
+        url=f"/admin/generated-profiles?work_profiles={len(missing)}",
+        status_code=303,
     )
 
 

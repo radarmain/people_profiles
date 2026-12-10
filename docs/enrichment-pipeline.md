@@ -33,6 +33,8 @@ User summary is generated **before** agency summary so member excerpts can inclu
 
 Admin can create generated people from HiBob core profiles. One core profile runs the summarize job in the request. An agency, or **Generate missing profiles** on Core profiles, creates every missing person immediately and runs the summarize jobs in the background.
 
+**Generate missing work profiles** on Generated profiles queues the work-profile job (refresh, role brief, user summary) for every person who still has no work profile. An agency page can do the same for its own members. Those jobs run one at a time in the web process. A deploy while they are running stops the rest of the batch.
+
 ## Status fields
 
 Integrations use consistent status patterns:

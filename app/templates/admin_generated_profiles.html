@@ -2,8 +2,17 @@
 {% block title %}Generated profiles — Admin{% endblock %}
 {% block content %}
 {% include "partials/breadcrumbs.html" %}
-<div class="page-heading"><div><p class="eyebrow">Admin / Generated profiles</p><h1>Generated profiles</h1><p class="muted">Enrichment, summaries, role signals, and generated output.</p></div></div>
+<div class="page-heading"><div><p class="eyebrow">Admin / Generated profiles</p><h1>Generated profiles</h1><p class="muted">Enrichment, summaries, role signals, and generated output.</p></div>
+{% if missing_work_profile_count %}
+<div class="actions">
+  <form method="post" action="/admin/generated-profiles/generate-work-profiles">
+    <button class="btn primary" type="submit">Generate {{ missing_work_profile_count }} missing work profile{{ 's' if missing_work_profile_count != 1 else '' }}</button>
+  </form>
+</div>
+{% endif %}
+</div>
 <div class="admin-tabs">{% include "partials/admin_tabs.html" %}</div>
+{% if work_profile_notice %}<div class="notice ok">Started work-profile jobs for {{ work_profile_notice }} people. They run one at a time. Refresh this page as the Work profile column fills in.</div>{% endif %}
 <form class="search-bar" method="get"><input name="q" value="{{ query }}" placeholder="Search name, email, or domain" /><button class="btn" type="submit">Search</button></form>
 <section class="workspace-panel"><div class="panel-heading"><h2>{{ user_rows|length }} profiles</h2></div>
 {% if user_rows %}<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Profile</th><th>Work profile</th><th>Summary</th><th>Job</th><th></th></tr></thead><tbody>

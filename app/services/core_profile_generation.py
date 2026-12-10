@@ -7,7 +7,7 @@ import logging
 
 from app.models.domain import CoreProfile, UserProfile
 from app.services.identity_merge import ensure_user_for_email
-from app.services.job_runner import run_summarize_job
+from app.services.job_runner import run_summarize_job, run_work_profile_job
 from app.services.safe_dict import as_dict
 from app.storage.base import ProfileStore
 
@@ -59,8 +59,8 @@ def user_ids_missing_work_profile(users: list[UserProfile]) -> list[str]:
     return missing
 
 
-async def summarize_people(user_ids: list[str]) -> None:
-    """Run the full profile job for each id, one at a time."""
+async def _run_each(user_ids: list[str], job) -> None:
+    """Run one profile job at a time. Skip an id that is already in flight."""
 
     for user_id in user_ids:
         async with _guard:
@@ -68,8 +68,20 @@ async def summarize_people(user_ids: list[str]) -> None:
                 continue
             _running.add(user_id)
         try:
-            await run_summarize_job(user_id)
+            await job(user_id)
         except Exception:
             logger.exception("Generated profile job failed for %s", user_id)
         finally:
             _running.discard(user_id)
+
+
+async def summarize_people(user_ids: list[str]) -> None:
+    """Run the full profile job for each id, one at a time."""
+
+    await _run_each(user_ids, run_summarize_job)
+
+
+async def generate_work_profiles(user_ids: list[str]) -> None:
+    """Refresh signals and write a work profile for each id, one at a time."""
+
+    await _run_each(user_ids, run_work_profile_job)
