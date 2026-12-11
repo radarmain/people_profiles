@@ -27,6 +27,7 @@ from app.services.core_profile_generation import (
     user_ids_missing_work_profile,
 )
 from app.services.core_profiles import sync_core_profiles
+from app.services.hibob import HiBobClient
 from app.services.job_runner import run_work_profile_job
 from app.storage.factory import get_store
 
@@ -173,6 +174,9 @@ async def admin_generated_profiles(request: Request, user: UserProfile = Depends
             user_rows=[user_admin_row(item) for item in users],
             missing_work_profile_count=missing_work_profile_count,
             work_profile_notice=request.query_params.get("work_profiles"),
+            images_notice=request.query_params.get("images"),
+            images_failed=request.query_params.get("images_failed"),
+            images_error=request.query_params.get("images_error"),
         ),
     )
 
@@ -191,6 +195,34 @@ async def admin_generate_all_work_profiles(
     return RedirectResponse(
         url=f"/admin/generated-profiles?work_profiles={len(missing)}",
         status_code=303,
+    )
+
+
+@router.post("/generated-profiles/backfill-images")
+async def admin_backfill_profile_images(admin: UserProfile = Depends(require_admin)):
+    settings = get_settings()
+    if not settings.hibob_configured:
+        return RedirectResponse(
+            url="/admin/generated-profiles?images_error=HiBob+is+not+configured", status_code=303
+        )
+    store = get_store()
+    client = HiBobClient(settings)
+    updated = failed = 0
+    for profile in store.list_users():
+        if profile.picture_url or not profile.email:
+            continue
+        try:
+            avatar_url = await client.avatar_url_by_email(profile.email)
+            if avatar_url:
+                profile.picture_url = avatar_url
+                profile.touch()
+                store.save_user(profile)
+                updated += 1
+        except Exception:  # noqa: BLE001 — continue for remaining users
+            failed += 1
+    logger.info("%s backfilled %s profile images; %s lookups failed", admin.email, updated, failed)
+    return RedirectResponse(
+        url=f"/admin/generated-profiles?images={updated}&images_failed={failed}", status_code=303
     )
 
 
@@ -485,6 +517,9 @@ async def admin_agency_detail(
             missing_work_profile_count=len(user_ids_missing_work_profile(loaded_members)),
             generate_notice=request.query_params.get("generate"),
             regenerate_notice=request.query_params.get("regenerate"),
+            images_notice=request.query_params.get("images"),
+            images_failed=request.query_params.get("images_failed"),
+            images_error=request.query_params.get("images_error"),
             generate_error=request.query_params.get("generate_error"),
         ),
     )
@@ -541,5 +576,41 @@ async def admin_regenerate_missing_work_profiles(
     )
     return RedirectResponse(
         url=f"/admin/agencies/{quote(agency.agency_id, safe='')}?regenerate={len(missing)}",
+        status_code=303,
+    )
+
+
+@router.post("/agencies/{agency_id}/backfill-images")
+async def admin_backfill_agency_images(
+    agency_id: str,
+    admin: UserProfile = Depends(require_admin),
+):
+    store = get_store()
+    agency = store.get_agency(agency_id)
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency not found")
+    if not get_settings().hibob_configured:
+        return RedirectResponse(
+            url=f"/admin/agencies/{quote(agency_id, safe='')}?images_error=HiBob+is+not+configured",
+            status_code=303,
+        )
+    client = HiBobClient(get_settings())
+    updated = failed = 0
+    for user_id in agency.member_user_ids:
+        profile = store.get_user(user_id)
+        if not profile or profile.picture_url or not profile.email:
+            continue
+        try:
+            avatar_url = await client.avatar_url_by_email(profile.email)
+            if avatar_url:
+                profile.picture_url = avatar_url
+                profile.touch()
+                store.save_user(profile)
+                updated += 1
+        except Exception:  # noqa: BLE001
+            failed += 1
+    logger.info("%s backfilled %s images in %s; %s failed", admin.email, updated, agency.domain, failed)
+    return RedirectResponse(
+        url=f"/admin/agencies/{quote(agency_id, safe='')}?images={updated}&images_failed={failed}",
         status_code=303,
     )

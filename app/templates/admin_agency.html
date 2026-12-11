@@ -8,6 +8,7 @@
 {% if generate_notice %}<div class="notice ok">Started profile jobs for {{ generate_notice }} people. They are members now. Briefs fill in as each job finishes.</div>{% endif %}
 {% if regenerate_notice %}<div class="notice ok">Started profile rebuilds for {{ regenerate_notice }} people who had no work profile. Refresh this page as they finish.</div>{% endif %}
 {% if generate_error %}<div class="notice error">{{ generate_error }}</div>{% endif %}
+{% if images_notice is not none %}<div class="notice ok">Added profile images for {{ images_notice }} members.{% if images_failed %} {{ images_failed }} lookups failed.{% endif %}</div>{% endif %}{% if images_error %}<div class="notice error">{{ images_error }}</div>{% endif %}
 {% if missing_core_count %}
 <div class="actions">
   <form method="post" action="/admin/agencies/{{ agency.agency_id }}/generate-people">
@@ -26,6 +27,7 @@
 
 <section class="card">
   <h2>Members</h2>
+  <form method="post" action="/admin/agencies/{{ agency.agency_id }}/backfill-images" class="actions"><button class="btn" type="submit">Backfill missing member images</button></form>
   {% if missing_work_profile_count %}
   <form method="post" action="/admin/agencies/{{ agency.agency_id }}/regenerate-work-profiles" class="actions">
     <button class="btn" type="submit">Regenerate {{ missing_work_profile_count }} without a work profile</button>

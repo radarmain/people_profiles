@@ -61,6 +61,7 @@ def _flatten_employee(employee: dict[str, Any]) -> dict[str, Any]:
         or hr.get("displayName")
         or slash("/root/displayName"),
         "email": employee.get("email") or hr.get("email") or slash("/root/email"),
+        "avatar_url": employee.get("avatarUrl") or slash("/root/avatarUrl") or slash("/about/avatarUrl"),
         "title": title,
         "department": department,
         "site": hr_work.get("site") or work.get("site") or slash("/work/site"),
@@ -136,6 +137,17 @@ class HiBobClient:
 
         normalized = _flatten_employee(employees[0])
         return {"status": "ok", "normalized": normalized, "search_response": data}
+
+    async def avatar_url_by_email(self, email: str) -> str | None:
+        """Return HiBob's avatar URL for an employee, when available."""
+        if not self.enabled:
+            return None
+        headers = {"Authorization": _auth_header(self.settings), "Accept": "text/plain"}
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.get(f"{self.base}/avatars", params={"email": email}, headers=headers)
+            resp.raise_for_status()
+        value = resp.text.strip().strip('"')
+        return value if value.startswith("https://") else None
 
     async def list_people(self) -> list[dict[str, Any]]:
         """Return the normalized people directory for Core profiles sync."""

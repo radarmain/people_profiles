@@ -55,6 +55,15 @@ async def _enrich_shared_sources(store: ProfileStore, settings: Settings, user: 
             try:
                 hibob_data = await hibob_client.find_by_email(user.email)
                 user.hibob = hibob_data or {"status": "not_found"}
+                normalized = (hibob_data or {}).get("normalized") or {}
+                avatar_url = normalized.get("avatar_url")
+                if not avatar_url:
+                    try:
+                        avatar_url = await hibob_client.avatar_url_by_email(user.email)
+                    except Exception:  # noqa: BLE001 — avatar access is optional
+                        avatar_url = None
+                if avatar_url and not user.picture_url:
+                    user.picture_url = avatar_url
             except Exception as exc:  # noqa: BLE001 — PoC: capture vendor errors on profile
                 user.hibob = {"status": "error", "message": str(exc)}
         else:
