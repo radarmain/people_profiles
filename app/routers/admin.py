@@ -5,6 +5,7 @@ import logging
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+import httpx
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
@@ -175,6 +176,7 @@ async def admin_generated_profiles(request: Request, user: UserProfile = Depends
             missing_work_profile_count=missing_work_profile_count,
             work_profile_notice=request.query_params.get("work_profiles"),
             images_notice=request.query_params.get("images"),
+            images_missing=request.query_params.get("images_missing"),
             images_failed=request.query_params.get("images_failed"),
             images_error=request.query_params.get("images_error"),
         ),
@@ -207,7 +209,7 @@ async def admin_backfill_profile_images(admin: UserProfile = Depends(require_adm
         )
     store = get_store()
     client = HiBobClient(settings)
-    updated = failed = 0
+    updated = missing = failed = 0
     for profile in store.list_users():
         if profile.picture_url or not profile.email:
             continue
@@ -218,11 +220,18 @@ async def admin_backfill_profile_images(admin: UserProfile = Depends(require_adm
                 profile.touch()
                 store.save_user(profile)
                 updated += 1
+            else:
+                missing += 1
+        except httpx.HTTPStatusError as exc:
+            status = str(exc.response.status_code)
+            failed += 1
+            logger.warning("HiBob avatar lookup returned HTTP %s", status)
         except Exception:  # noqa: BLE001 — continue for remaining users
             failed += 1
-    logger.info("%s backfilled %s profile images; %s lookups failed", admin.email, updated, failed)
+            logger.exception("HiBob avatar lookup failed unexpectedly")
+    logger.info("%s backfilled %s profile images; %s missing; %s failed", admin.email, updated, missing, failed)
     return RedirectResponse(
-        url=f"/admin/generated-profiles?images={updated}&images_failed={failed}", status_code=303
+        url=f"/admin/generated-profiles?images={updated}&images_missing={missing}&images_failed={failed}", status_code=303
     )
 
 
@@ -518,6 +527,7 @@ async def admin_agency_detail(
             generate_notice=request.query_params.get("generate"),
             regenerate_notice=request.query_params.get("regenerate"),
             images_notice=request.query_params.get("images"),
+            images_missing=request.query_params.get("images_missing"),
             images_failed=request.query_params.get("images_failed"),
             images_error=request.query_params.get("images_error"),
             generate_error=request.query_params.get("generate_error"),
@@ -595,7 +605,7 @@ async def admin_backfill_agency_images(
             status_code=303,
         )
     client = HiBobClient(get_settings())
-    updated = failed = 0
+    updated = missing = failed = 0
     for user_id in agency.member_user_ids:
         profile = store.get_user(user_id)
         if not profile or profile.picture_url or not profile.email:
@@ -607,10 +617,17 @@ async def admin_backfill_agency_images(
                 profile.touch()
                 store.save_user(profile)
                 updated += 1
+            else:
+                missing += 1
+        except httpx.HTTPStatusError as exc:
+            status = str(exc.response.status_code)
+            failed += 1
+            logger.warning("HiBob avatar lookup returned HTTP %s for agency %s", status, agency.domain)
         except Exception:  # noqa: BLE001
             failed += 1
-    logger.info("%s backfilled %s images in %s; %s failed", admin.email, updated, agency.domain, failed)
+            logger.exception("HiBob avatar lookup failed unexpectedly for agency %s", agency.domain)
+    logger.info("%s backfilled %s images in %s; %s missing; %s failed", admin.email, updated, agency.domain, missing, failed)
     return RedirectResponse(
-        url=f"/admin/agencies/{quote(agency_id, safe='')}?images={updated}&images_failed={failed}",
+        url=f"/admin/agencies/{quote(agency_id, safe='')}?images={updated}&images_missing={missing}&images_failed={failed}",
         status_code=303,
     )

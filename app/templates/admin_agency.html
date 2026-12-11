@@ -8,7 +8,7 @@
 {% if generate_notice %}<div class="notice ok">Started profile jobs for {{ generate_notice }} people. They are members now. Briefs fill in as each job finishes.</div>{% endif %}
 {% if regenerate_notice %}<div class="notice ok">Started profile rebuilds for {{ regenerate_notice }} people who had no work profile. Refresh this page as they finish.</div>{% endif %}
 {% if generate_error %}<div class="notice error">{{ generate_error }}</div>{% endif %}
-{% if images_notice is not none %}<div class="notice ok">Added profile images for {{ images_notice }} members.{% if images_failed %} {{ images_failed }} lookups failed.{% endif %}</div>{% endif %}{% if images_error %}<div class="notice error">{{ images_error }}</div>{% endif %}
+{% if images_notice is not none %}<div class="notice ok">Added {{ images_notice }} profile images; {{ images_missing or 0 }} employees had no available avatar; {{ images_failed or 0 }} requests failed.</div>{% endif %}{% if images_error %}<div class="notice error">{{ images_error }}</div>{% endif %}
 {% if missing_core_count %}
 <div class="actions">
   <form method="post" action="/admin/agencies/{{ agency.agency_id }}/generate-people">

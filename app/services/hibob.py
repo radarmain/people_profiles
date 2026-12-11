@@ -145,6 +145,8 @@ class HiBobClient:
         headers = {"Authorization": _auth_header(self.settings), "Accept": "text/plain"}
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.get(f"{self.base}/avatars", params={"email": email}, headers=headers)
+            if resp.status_code == 404:
+                return None
             resp.raise_for_status()
         value = resp.text.strip().strip('"')
         return value if value.startswith("https://") else None

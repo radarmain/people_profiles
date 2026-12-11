@@ -14,7 +14,7 @@
 </div>
 <div class="admin-tabs">{% include "partials/admin_tabs.html" %}</div>
 {% if work_profile_notice %}<div class="notice ok">Started work-profile jobs for {{ work_profile_notice }} people. They run one at a time. Refresh this page as the Work profile column fills in.</div>{% endif %}
-{% if images_notice is not none %}<div class="notice ok">Added profile images for {{ images_notice }} people.{% if images_failed %} {{ images_failed }} lookups failed.{% endif %}</div>{% endif %}{% if images_error %}<div class="notice error">{{ images_error }}</div>{% endif %}
+{% if images_notice is not none %}<div class="notice ok">Added {{ images_notice }} profile images; {{ images_missing or 0 }} employees had no available avatar; {{ images_failed or 0 }} requests failed.</div>{% endif %}{% if images_error %}<div class="notice error">{{ images_error }}</div>{% endif %}
 <form class="search-bar" method="get"><input name="q" value="{{ query }}" placeholder="Search name, email, or domain" /><button class="btn" type="submit">Search</button></form>
 <section class="workspace-panel"><div class="panel-heading"><h2>{{ user_rows|length }} profiles</h2></div>
 {% if user_rows %}<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Profile</th><th>Work profile</th><th>Summary</th><th>Job</th><th></th></tr></thead><tbody>
